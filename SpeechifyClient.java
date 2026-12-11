@@ -19,7 +19,7 @@ import org.json.JSONObject;
 public final class SpeechifyClient {
     private SpeechifyClient() {}
 
-    public static final String DEFAULT_MODEL = "simba-3.0"   // simba-3.2 : voix anglaises seulement;
+    public static final String DEFAULT_MODEL = "simba-3.0";   // simba-3.2 : voix anglaises seulement
     public static final String DEFAULT_LANG = "fr-FR";
     private static final String[] HOSTS = {"https://api.speechify.ai", "https://api.sws.speechify.com"};
 
