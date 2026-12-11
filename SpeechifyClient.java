@@ -19,7 +19,7 @@ import org.json.JSONObject;
 public final class SpeechifyClient {
     private SpeechifyClient() {}
 
-    public static final String DEFAULT_MODEL = "simba-3.2";
+    public static final String DEFAULT_MODEL = "simba-3.0"   // simba-3.2 : voix anglaises seulement;
     public static final String DEFAULT_LANG = "fr-FR";
     private static final String[] HOSTS = {"https://api.speechify.ai", "https://api.sws.speechify.com"};
 
@@ -119,6 +119,8 @@ public final class SpeechifyClient {
                 Thread.sleep(1500L * (attempt + 1));
                 continue;
             }
+            // modèle réservé à l'anglais : on passe à simba-3.0, qui accepte les autres langues
+            if (code == 400 && resp.contains("simba-3.0") && !"simba-3.0".equals(model)) { model = "simba-3.0"; continue; }
             if ((code == 400 || code == 422) && lang != null && !lang.isEmpty()) { lang = ""; continue; }   // langue refusée
             throw new Exception(errorText(code, resp));
         }

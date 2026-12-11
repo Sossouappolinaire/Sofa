@@ -91,7 +91,8 @@ public final class HumanVoice {
         int bestScore = -1;
         for (SpeechifyClient.Voice v : vs) {
             boolean g = female ? v.female() : v.male();
-            int sc = (g ? 2 : 0) + (v.locale.toLowerCase().startsWith("fr") ? 1 : 0);
+            String lc = v.locale.toLowerCase();
+            int sc = (g ? 2 : 0) + (lc.startsWith("fr") ? 5 : lc.startsWith("en") ? 1 : 0);
             if (sc > bestScore) { bestScore = sc; best = v; }
         }
         return best == null ? other : best.id;
