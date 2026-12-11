@@ -54,21 +54,64 @@ public final class SolfaAiReader {
         return parse(text);
     }
 
+    /** Erreur HTTP portant le corps brut de la réponse (pour récupérer « failed_generation »). */
+    static final class HttpError extends Exception {
+        final int code;
+        final String body;
+        HttpError(int code, String message, String body) {
+            super(message);
+            this.code = code;
+            this.body = body == null ? "" : body;
+        }
+    }
+
     private static String callGroq(String key, String model, String b64) throws Exception {
-        JSONObject img = new JSONObject().put("type", "image_url")
-                .put("image_url", new JSONObject().put("url", "data:image/jpeg;base64," + b64));
-        JSONObject txt = new JSONObject().put("type", "text").put("text", PROMPT);
-        JSONObject msg = new JSONObject().put("role", "user").put("content", new JSONArray().put(txt).put(img));
-        JSONObject body = new JSONObject()
-                .put("model", model.isEmpty() ? DEFAULT_GROQ_MODEL : model)
-                .put("temperature", 0)
-                .put("max_tokens", 8000)
-                .put("response_format", new JSONObject().put("type", "json_object"))
-                .put("messages", new JSONArray().put(msg));
-        String resp = post("https://api.groq.com/openai/v1/chat/completions", body.toString(),
-                new String[][]{{"Authorization", "Bearer " + key}});
-        return new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
-                .getJSONObject("message").getString("content");
+        String m = model.isEmpty() ? DEFAULT_GROQ_MODEL : model;
+        String[][] auth = new String[][]{{"Authorization", "Bearer " + key}};
+        String url = "https://api.groq.com/openai/v1/chat/completions";
+        // 1re tentative : mode JSON strict ; 2e : sans contrainte de format (on extrait le JSON nous-mêmes)
+        String lastFailed = "";
+        for (int attempt = 0; attempt < 2; attempt++) {
+            JSONObject img = new JSONObject().put("type", "image_url")
+                    .put("image_url", new JSONObject().put("url", "data:image/jpeg;base64," + b64));
+            JSONObject txt = new JSONObject().put("type", "text").put("text", PROMPT);
+            JSONObject msg = new JSONObject().put("role", "user")
+                    .put("content", new JSONArray().put(txt).put(img));
+            JSONObject body = new JSONObject()
+                    .put("model", m)
+                    .put("temperature", 0)
+                    .put("max_tokens", 8000)
+                    .put("messages", new JSONArray().put(msg));
+            if (attempt == 0) body.put("response_format", new JSONObject().put("type", "json_object"));
+            try {
+                String resp = post(url, body.toString(), auth);
+                return new JSONObject(resp).getJSONArray("choices").getJSONObject(0)
+                        .getJSONObject("message").getString("content");
+            } catch (HttpError e) {
+                String fg = failedGeneration(e.body);
+                if (e.code == 400 && fg != null) {
+                    if (!fg.isEmpty()) lastFailed = fg;
+                    continue; // on retente sans response_format
+                }
+                throw e;
+            }
+        }
+        // Les deux tentatives ont échoué : on tente de récupérer ce que le modèle avait écrit.
+        if (!lastFailed.isEmpty()) return lastFailed;
+        throw new Exception("l'IA n'a pas réussi à produire une réponse exploitable. "
+                + "Réessayez, ou rognez l'image sur quelques systèmes à la fois.");
+    }
+
+    /** Renvoie le texte de error.failed_generation (éventuellement vide), ou null si ce n'est pas ce type d'erreur. */
+    private static String failedGeneration(String body) {
+        try {
+            JSONObject e = new JSONObject(body).optJSONObject("error");
+            if (e == null) return null;
+            if (e.has("failed_generation")) return e.optString("failed_generation", "");
+            String msg = e.optString("message", "");
+            if (msg.contains("Failed to generate JSON")) return "";
+        } catch (Exception ignored) { }
+        return null;
     }
 
     private static String callClaude(String key, String model, String b64) throws Exception {
@@ -111,10 +154,10 @@ public final class SolfaAiReader {
                 JSONObject e = new JSONObject(out).optJSONObject("error");
                 if (e != null) detail = e.optString("message", out);
             } catch (Exception ignored) { }
-            if (code == 401 || code == 403) throw new Exception("clé API refusée (" + code + ")");
-            if (code == 404) throw new Exception("modèle introuvable ou retiré (" + detail + "). "
-                    + "Videz le champ « modèle » ou saisissez un modèle de vision actuel.");
-            throw new Exception("erreur " + code + " : " + detail);
+            if (code == 401 || code == 403) throw new HttpError(code, "clé API refusée (" + code + ")", out);
+            if (code == 404) throw new HttpError(code, "modèle introuvable ou retiré (" + detail + "). "
+                    + "Videz le champ « modèle » ou saisissez un modèle de vision actuel.", out);
+            throw new HttpError(code, "erreur " + code + " : " + detail, out);
         }
         return out;
     }
@@ -128,12 +171,39 @@ public final class SolfaAiReader {
         return bos.toString("UTF-8");
     }
 
+    /** Répare les défauts courants : sauts de ligne bruts dans les chaînes, virgules finales, guillemets typographiques. */
+    private static String repairJson(String j) {
+        StringBuilder sb = new StringBuilder();
+        boolean inStr = false, esc = false;
+        for (int i = 0; i < j.length(); i++) {
+            char ch = j.charAt(i);
+            if (inStr) {
+                if (esc) { sb.append(ch); esc = false; continue; }
+                if (ch == '\\') { sb.append(ch); esc = true; continue; }
+                if (ch == '"') { inStr = false; sb.append(ch); continue; }
+                if (ch == '\n' || ch == '\r') { sb.append(' '); continue; }
+                if (ch == '\t') { sb.append(' '); continue; }
+                sb.append(ch);
+            } else {
+                if (ch == '"') inStr = true;
+                if (ch == '\u201c' || ch == '\u201d') ch = '"';
+                sb.append(ch);
+            }
+        }
+        return sb.toString().replaceAll(",\\s*([}\\]])", "$1");
+    }
+
     static Result parse(String text) throws Exception {
         // Certains modèles (Qwen…) peuvent renvoyer leur réflexion entre <think>…</think>
         text = text.replaceAll("(?s)<think>.*?</think>", "");
         int a = text.indexOf('{'), b = text.lastIndexOf('}');
         if (a < 0 || b <= a) throw new Exception("réponse de l'IA illisible");
-        JSONObject o = new JSONObject(text.substring(a, b + 1));
+        JSONObject o;
+        try {
+            o = new JSONObject(text.substring(a, b + 1));
+        } catch (Exception first) {
+            o = new JSONObject(repairJson(text.substring(a, b + 1)));
+        }
         Result r = new Result();
         r.tonic = o.optString("tonalite", o.optString("tonalité", o.optString("tonic", "")));
         if ("null".equals(r.tonic)) r.tonic = "";
