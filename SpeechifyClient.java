@@ -29,28 +29,40 @@ public final class SpeechifyClient {
         public boolean male() { return !female() && gender.toLowerCase().contains("male"); }
     }
 
-    /** Appel HTTP avec repli sur l'autre adresse (réseau ou 404). Renvoie {code, corps}. */
+    private static volatile int preferred = 0;   // adresse qui a répondu en dernier : essayée en premier
+
+    /**
+     * Appel HTTP avec repli sur l'autre adresse (réseau ou 404) et nouvel essai en cas de coupure ou de lenteur
+     * du réseau. Renvoie {code, corps}.
+     */
     public static Object[] call(String method, String path, String json, String key) throws Exception {
         Exception last = null;
         Object[] lastResp = null;
-        for (String host : HOSTS) {
-            try {
-                Object[] r = http(method, host + path, json, key);
-                int code = (Integer) r[0];
-                if (code == 404 && !host.equals(HOSTS[HOSTS.length - 1])) { lastResp = r; continue; }
-                return r;
-            } catch (java.io.IOException e) {
-                last = e;
+        for (int h = 0; h < HOSTS.length; h++) {
+            int idx = (preferred + h) % HOSTS.length;
+            String host = HOSTS[idx];
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    Object[] r = http(method, host + path, json, key);
+                    int code = (Integer) r[0];
+                    if (code == 404 && h < HOSTS.length - 1) { lastResp = r; break; }   // autre adresse
+                    preferred = idx;
+                    return r;
+                } catch (java.io.IOException e) {
+                    last = e;
+                    try { Thread.sleep(800); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+                }
             }
         }
         if (lastResp != null) return lastResp;
-        throw last != null ? last : new Exception("API voix injoignable");
+        throw new Exception("connexion à la voix impossible (réseau lent ou coupé) : "
+                + (last != null ? last.getMessage() : "API voix injoignable"));
     }
 
     private static Object[] http(String method, String url, String json, String key) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setRequestMethod(method);
-        c.setConnectTimeout(15000);
+        c.setConnectTimeout(30000);
         c.setReadTimeout(60000);
         c.setRequestProperty("Authorization", "Bearer " + key);
         c.setRequestProperty("Accept", "application/json");
