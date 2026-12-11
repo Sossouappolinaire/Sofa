@@ -25,6 +25,11 @@ public final class HumanVoice {
     private HumanVoice() {}
 
     public static final String[] SOLFA = {"do", "ré", "mi", "fa", "sol", "la", "si"};
+    /**
+     * Texte réellement envoyé à la voix pour dire chaque note, écrit pour être lu à la française
+     * (« do » → « dô » : /do/, jamais le « doo » anglais ; « sol » → /sɔl/, « si » → /si/).
+     */
+    private static final String[] SPOKEN = {"dô", "ré", "mi", "fa", "sol", "la", "si"};
     private static final long MIN_GAP_MS = 1100;   // formule gratuite : 1 requête par seconde
 
     private static final Map<String, PsolaSinger.Analysed> MEM = new HashMap<>();
@@ -60,7 +65,7 @@ public final class HumanVoice {
                 u.add(syl.get(i));
             } else {
                 int s = notes.get(i).syl;
-                u.add(SOLFA[s >= 0 && s < 7 ? s : 3]);
+                u.add(SPOKEN[s >= 0 && s < 7 ? s : 3]);
             }
         }
         return u;

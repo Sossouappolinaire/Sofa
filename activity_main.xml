@@ -514,10 +514,26 @@
                         android:typeface="monospace" />
 
                     <TextView
+                        android:id="@+id/btnSingMode"
+                        style="@style/BtnSoft"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="10dp"
+                        android:text="🎵 Chanter : les notes (do ré mi…)" />
+
+                    <TextView
+                        android:id="@+id/btnPickVoices"
+                        style="@style/BtnSoft"
+                        android:layout_width="match_parent"
+                        android:layout_height="44dp"
+                        android:layout_marginTop="6dp"
+                        android:text="🎤 Choisir les voix (femme / homme)" />
+
+                    <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:text="Paroles (facultatif) : lues par l'IA, ou tapez-les. Séparez les syllabes par des espaces ou des tirets : Je-sus m'a sau-vé. Sans paroles, la voix chante le nom des notes (do ré mi…)."
+                        android:text="Paroles (facultatif) : lues par l'IA, ou tapez-les. Séparez les syllabes par des espaces ou des tirets : Je-sus m'a sau-vé. Elles ne sont chantées que si vous choisissez « Chanter : les paroles » ci-dessus ; sinon la voix chante le nom des notes (do ré mi…)."
                         android:textColor="@color/text_muted"
                         android:textSize="12sp" />
                     <EditText

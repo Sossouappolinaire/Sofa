@@ -86,6 +86,8 @@ public final class ImportController {
     private Bitmap baseBitmap, overlayBitmap;
     private byte[] lastJpeg;
     private boolean solfaMode = false;
+    private boolean singLyrics = false;   // false = chante les notes (do ré mi…), true = chante les paroles
+    private TextView btnSingMode;
     private int perSystem = 4;
     private int[] clefBase = {ScoreOmr.CLEF_G2, ScoreOmr.CLEF_G2, ScoreOmr.CLEF_G2_8, ScoreOmr.CLEF_F4};
     private int keySig = 0;
@@ -130,6 +132,17 @@ public final class ImportController {
         btnOct[3] = act.findViewById(R.id.btnOctB);
 
         refreshLicense();
+
+        singLyrics = prefs.getBoolean("sing_lyrics", false);
+        btnSingMode = act.findViewById(R.id.btnSingMode);
+        btnSingMode.setOnClickListener(v -> {
+            singLyrics = !singLyrics;
+            prefs.edit().putBoolean("sing_lyrics", singLyrics).apply();
+            refreshLabels();
+            if (HumanVoice.available(act) && !voices.isEmpty()) prefetchVoices();   // syllabes déjà connues : rapide
+        });
+
+        act.findViewById(R.id.btnPickVoices).setOnClickListener(v -> pickVoices());
 
         act.findViewById(R.id.btnPickImage).setOnClickListener(v -> picker.launch("image/*"));
         act.findViewById(R.id.btnSolfaManual).setOnClickListener(v -> {
@@ -185,7 +198,7 @@ public final class ImportController {
     public void refreshLicense() {
         if (LicenseManager.isActive(act)) {
             tvLicence.setText("Licence activée ✅✅" + (HumanVoice.available(act)
-                    ? "\n🎤 Voix humaine : activée (chante les notes et les paroles)"
+                    ? "\n🎤 Voix humaine : activée (chante les notes ou les paroles, au choix)"
                     : "\n🎤 Voix humaine : pas de clé voix (voix synthétique)"));
             tvLicence.setTextColor(act.getResources().getColor(R.color.success_green));
         } else {
@@ -381,8 +394,65 @@ public final class ImportController {
         layoutAiProgress.setVisibility(View.GONE);
     }
 
+    // ------------------------------------------------------------ choix des voix (liste de l'API)
+
+    private void pickVoices() {
+        if (!HumanVoice.available(act)) {
+            setStatus("🎤 Importez d'abord une licence avec clé voix dans ⚙️ Paramètres.");
+            return;
+        }
+        setStatus("⏳ Chargement de la liste des voix…");
+        exec.submit(() -> {
+            try {
+                final List<SpeechifyClient.Voice> all = SpeechifyClient.voices(LicenseManager.voiceKey(act));
+                ui.post(() -> {
+                    if (all.isEmpty()) { setStatus("Aucune voix disponible avec cette clé."); return; }
+                    setStatus("🎤 Choisissez la voix féminine (soprano, alto), puis la masculine (ténor, basse).");
+                    chooseVoice(all, true);
+                });
+            } catch (Throwable t) {
+                ui.post(() -> setStatus("Liste des voix indisponible : " + t.getMessage()));
+            }
+        });
+    }
+
+    private void chooseVoice(final List<SpeechifyClient.Voice> all, final boolean female) {
+        final List<SpeechifyClient.Voice> l = new ArrayList<>();
+        for (SpeechifyClient.Voice v : all) if (female ? v.female() : v.male()) l.add(v);
+        if (l.isEmpty()) l.addAll(all);
+        java.util.Collections.sort(l, (a, b) -> {
+            int fa = a.locale.toLowerCase().startsWith("fr") ? 0 : 1;
+            int fb = b.locale.toLowerCase().startsWith("fr") ? 0 : 1;
+            return fa != fb ? fa - fb : a.name.compareToIgnoreCase(b.name);
+        });
+        final String[] labels = new String[l.size()];
+        for (int i = 0; i < labels.length; i++) {
+            SpeechifyClient.Voice v = l.get(i);
+            labels[i] = v.name + "  (" + (v.gender.isEmpty() ? "?" : v.gender) + ", " + (v.locale.isEmpty() ? "?" : v.locale) + ")";
+        }
+        new AlertDialog.Builder(act)
+                .setTitle(female ? "👩 Voix féminine (soprano, alto)" : "👨 Voix masculine (ténor, basse)")
+                .setItems(labels, (d, i) -> {
+                    SpeechifyClient.Voice v = l.get(i);
+                    String fId = female ? v.id : LicenseManager.voiceFemale(act);
+                    String mId = female ? LicenseManager.voiceMale(act) : v.id;
+                    LicenseManager.setVoiceIds(act, fId, mId);
+                    if (female) {
+                        chooseVoice(all, false);
+                    } else {
+                        setStatus("🎤 Voix enregistrées. Elles seront utilisées à la prochaine lecture.");
+                        if (!voices.isEmpty()) prefetchVoices();
+                    }
+                })
+                .setNegativeButton(female ? "Annuler" : "Garder l'actuelle", (d, w) -> {
+                    if (female) chooseVoice(all, false);
+                })
+                .show();
+    }
+
+    /** Paroles à chanter : vides en mode « notes », pour que la voix dise do ré mi fa sol la si. */
     private String lyricsText() {
-        return solfaMode ? etLyrics.getText().toString() : "";
+        return solfaMode && singLyrics ? etLyrics.getText().toString() : "";
     }
 
     /** Une fois la partition lue par l'IA : envoi des syllabes à la voix humaine, pour que la lecture soit prête. */
@@ -465,6 +535,9 @@ public final class ImportController {
         btnLayout.setText("Mise en page : " + layoutLabel(perSystem));
         btnKey.setText("Armure : " + ScoreModel.keyName(keySig));
         btnTonic.setText("Do = " + SolfaParser.TONIC_NAMES[tonicPc]);
+        if (btnSingMode != null) btnSingMode.setText(singLyrics
+                ? "📝 Chanter : les paroles (touchez pour chanter les notes)"
+                : "🎵 Chanter : les notes do ré mi… (touchez pour chanter les paroles)");
         tvTempo.setText("Tempo : " + bpm + " /min");
         for (int i = 0; i < 4; i++) {
             int o = octShift[i];
@@ -950,7 +1023,7 @@ public final class ImportController {
                         .put("tonique", tonic)
                         .put("voix", new JSONArray(java.util.Arrays.asList(txt)))
                         .put("octaves", new JSONArray().put(oct[0]).put(oct[1]).put(oct[2]).put(oct[3]))
-                        .put("paroles", lyrics)
+                        .put("paroles", etLyrics.getText().toString())
                         .put("volumes", new JSONArray().put(vol[0]).put(vol[1]).put(vol[2]).put(vol[3]))
                         .put("voix_humaine", r.human)
                         .put("audio", audio);
