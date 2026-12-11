@@ -20,6 +20,8 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools   # le paquet « tools » n'existe plus : c'est lui qui faisait échouer l'étape
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
