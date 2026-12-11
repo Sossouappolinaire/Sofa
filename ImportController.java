@@ -93,7 +93,8 @@ public final class ImportController {
     private int keySig = 0;
     private int tonicPc = 0;
     private final int[] octShift = new int[4];
-    private int bpm = 90;
+    private static final int MIN_BPM = 20, MAX_BPM = 200;   // 1 tempo = 1 temps (une case entre deux « : »)
+    private int bpm = 60;   // tempo normal : 1 temps = 1 seconde
     private List<ScoreModel.Voice> voices = new ArrayList<>();
 
     public ImportController(AppCompatActivity act) {
@@ -142,6 +143,24 @@ public final class ImportController {
             if (HumanVoice.available(act) && !voices.isEmpty()) prefetchVoices();   // syllabes déjà connues : rapide
         });
 
+        tvTempo.setOnClickListener(v -> {
+            final EditText in = new EditText(act);
+            in.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            in.setText(String.valueOf(bpm));
+            in.setSelectAllOnFocus(true);
+            new AlertDialog.Builder(act)
+                    .setTitle("Tempo (" + MIN_BPM + " à " + MAX_BPM + " temps par minute)")
+                    .setMessage("Tempo normal : 60 = 1 seconde par temps (une case entre deux « : »). 30 = 2 secondes par temps : plus le nombre est petit, plus c'est lent.")
+                    .setView(in)
+                    .setPositiveButton("OK", (d, w) -> {
+                        try {
+                            bpm = Math.max(MIN_BPM, Math.min(MAX_BPM, Integer.parseInt(in.getText().toString().trim())));
+                            refreshLabels();
+                        } catch (NumberFormatException ignored) { }
+                    })
+                    .setNegativeButton("Annuler", null)
+                    .show();
+        });
         act.findViewById(R.id.btnPickVoices).setOnClickListener(v -> pickVoices());
 
         act.findViewById(R.id.btnPickImage).setOnClickListener(v -> picker.launch("image/*"));
@@ -175,8 +194,8 @@ public final class ImportController {
         act.findViewById(R.id.btnReadB).setOnClickListener(v -> readVoices(new int[]{3}));
         act.findViewById(R.id.btnPlayAll).setOnClickListener(v -> readVoices(new int[]{0, 1, 2, 3}));
         act.findViewById(R.id.btnStopAudio).setOnClickListener(v -> { player.stop(); stopProgress(true); });
-        act.findViewById(R.id.btnTempoMinus).setOnClickListener(v -> changeTempo(-10));
-        act.findViewById(R.id.btnTempoPlus).setOnClickListener(v -> changeTempo(10));
+        act.findViewById(R.id.btnTempoMinus).setOnClickListener(v -> changeTempo(-5));
+        act.findViewById(R.id.btnTempoPlus).setOnClickListener(v -> changeTempo(5));
         btnLayout.setOnClickListener(v -> cycleLayout());
         btnKey.setOnClickListener(v -> {
             keySig = ScoreModel.nextKey(keySig);
@@ -527,7 +546,7 @@ public final class ImportController {
     // ------------------------------------------------------------ réglages et affichage
 
     private void changeTempo(int delta) {
-        bpm = Math.max(50, Math.min(160, bpm + delta));
+        bpm = Math.max(MIN_BPM, Math.min(MAX_BPM, bpm + delta));
         refreshLabels();
     }
 
@@ -538,7 +557,7 @@ public final class ImportController {
         if (btnSingMode != null) btnSingMode.setText(singLyrics
                 ? "📝 Chanter : les paroles (touchez pour chanter les notes)"
                 : "🎵 Chanter : les notes do ré mi… (touchez pour chanter les paroles)");
-        tvTempo.setText("Tempo : " + bpm + " /min");
+        tvTempo.setText("Tempo : " + bpm + " temps/min\n1 temps = " + String.format(Locale.FRANCE, "%.1f", 60.0 / bpm) + " s");
         for (int i = 0; i < 4; i++) {
             int o = octShift[i];
             btnOct[i].setText(VOICE_KEYS[i] + " : octave " + (o > 0 ? "+" + o : String.valueOf(o)));
@@ -898,7 +917,7 @@ public final class ImportController {
                     return;
                 }
                 final short[] pcm = VoiceSynth.mixToPcm(bufs, gains, level(used));
-                final double beatSec = 60.0 / Math.max(30, s.meta.optInt("bpm", 90));
+                final double beatSec = 60.0 / Math.max(MIN_BPM, s.meta.optInt("bpm", 90));
                 ui.post(() -> {
                     if (!player.play(pcm, VoiceSynth.SR)) {
                         setStatus("Impossible d'ouvrir la sortie audio du téléphone (volume média coupé ?). Réessayez.");
@@ -942,7 +961,7 @@ public final class ImportController {
                         refreshVolumes();
                     }
                     tonicPc = Math.max(0, Math.min(11, m.optInt("tonique", 0)));
-                    bpm = Math.max(50, Math.min(160, m.optInt("bpm", 90)));
+                    bpm = Math.max(MIN_BPM, Math.min(MAX_BPM, m.optInt("bpm", 90)));
                     refreshLabels();
                     voices = buildSolfa();
                     setStatus("✏️ « " + e.name + " » ouvert : vous pouvez modifier le texte, les paroles, la tonalité ou le tempo, puis relire ou sauver de nouveau.");
