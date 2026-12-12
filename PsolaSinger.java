@@ -292,8 +292,10 @@ public final class PsolaSinger {
             else if (ts < A * stretch) ta = ts / stretch;                                   // attaque ralentie
             else if (ts > voicedLen - R * stretch) ta = vlen - (voicedLen - ts) / stretch;  // fin ralentie
             else {
-                double m = ((ts - A * stretch) / stretch) % (2 * S);                        // milieu tenu, lent aller-retour
-                ta = A + (m < S ? m : 2 * S - m);
+                // milieu tenu : on reste presque sur place (quelques périodes de part et d'autre du centre de la zone
+                // stable, mouvement très lent) pour que la voyelle soit continue, sans « bégaiement » ni rebond audible
+                double amp = Math.min(S / 2.0, 3.0 * SR / a.f0);
+                ta = A + S / 2.0 + amp * Math.sin(2 * Math.PI * ts / (1.3 * SR));
             }
             int k = nearest(a.marks, a.vs + (int) Math.round(ta));
             double Ta = a.localT[k];

@@ -1,6 +1,7 @@
 package com.solfege.master;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -75,6 +76,12 @@ public final class HumanVoice {
 
     /** {voix féminine, voix masculine} : celles de la licence, sinon choisies dans la liste de l'API. */
     private static synchronized String[] voiceIds(Context c, String key) throws Exception {
+        SharedPreferences sp = c.getSharedPreferences("solfege_prefs", Context.MODE_PRIVATE);
+        if (!sp.getBoolean("voice_reset_v3", false)) {
+            // anciennes versions : une voix non française pouvait avoir été choisie seule ; on repart d'un choix propre
+            LicenseManager.setVoiceIds(c, "", "");
+            sp.edit().putBoolean("voice_reset_v3", true).apply();
+        }
         String f = LicenseManager.voiceFemale(c), m = LicenseManager.voiceMale(c);
         if (f.isEmpty() || m.isEmpty()) {
             List<SpeechifyClient.Voice> vs = SpeechifyClient.voices(key);
@@ -96,6 +103,39 @@ public final class HumanVoice {
             if (sc > bestScore) { bestScore = sc; best = v; }
         }
         return best == null ? other : best.id;
+    }
+
+    /**
+     * Test des voix : « do, ré, mi, fa, sol, la, si » dit par la voix féminine puis la masculine,
+     * sans aucune transformation (PCM 16 bits à VoiceSynth.SR). Sert à vérifier la langue et la prononciation.
+     */
+    public static short[] testClip(Context c) throws Exception {
+        String key = LicenseManager.voiceKey(c);
+        String[] ids = voiceIds(c, key);
+        List<float[]> parts = new ArrayList<>();
+        int total = 0;
+        for (String id : ids) {
+            long wait = lastNetMs + MIN_GAP_MS - System.currentTimeMillis();
+            if (wait > 0) Thread.sleep(wait);
+            byte[] wav;
+            try {
+                wav = SpeechifyClient.speak(key, id, "dô, ré, mi, fa, sol, la, si",
+                        SpeechifyClient.DEFAULT_MODEL, SpeechifyClient.DEFAULT_LANG);
+            } finally {
+                lastNetMs = System.currentTimeMillis();
+            }
+            float[] d = PsolaSinger.decodeWav(wav).data;
+            parts.add(d);
+            total += d.length + VoiceSynth.SR / 2;
+        }
+        short[] out = new short[total];
+        int pos = 0;
+        for (float[] d : parts) {
+            for (int i = 0; i < d.length; i++)
+                out[pos + i] = (short) Math.max(-32768, Math.min(32767, Math.round(d[i] * 28000f)));
+            pos += d.length + VoiceSynth.SR / 2;
+        }
+        return out;
     }
 
     // ------------------------------------------------------------ échantillons (réseau + cache)
@@ -192,12 +232,14 @@ public final class HumanVoice {
             int start = (int) Math.round(pn.start * beatSec * sr);
             int noteLen = (int) Math.round(pn.dur * beatSec * sr);
             int lv;
-            if (pn.dur > 1.0 + 1e-6) {
-                // note prolongée (tiret « - » ou liaison) : tenue presque toute sa durée
+            boolean held = pn.dur > 1.0 + 1e-6;
+            if (held && !VoiceSynth.holdSilent) {
+                // option « tenir le son » : la note prolongée (tiret « - ») est tenue presque toute sa durée
                 lv = noteLen - Math.min((int) (0.06 * sr), noteLen / 8);
             } else {
-                // note simple : durée = part réglable du temps (20 à 80 %), le reste est un silence avant la suivante
-                lv = (int) (VoiceSynth.noteFraction * noteLen);
+                // note prononcée une seule fois, sur un temps : part réglable (20 à 80 %), puis silence
+                // (jusqu'à la note suivante, y compris pendant les « - » si « se taire » est choisi)
+                lv = (int) (VoiceSynth.noteFraction * Math.min(1.0, pn.dur) * beatSec * sr);
             }
             lv = Math.max(lv, Math.min(noteLen, (int) (0.10 * sr)));
             float[] seg = PsolaSinger.render(an, VoiceSynth.midiToHz(pn.midi), lv);

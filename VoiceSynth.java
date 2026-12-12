@@ -18,6 +18,9 @@ public final class VoiceSynth {
     /** Part du temps occupée par une note simple (sans « - ») : 0,2 à 0,8. Réglable dans l'app. */
     public static volatile float noteFraction = 0.8f;
 
+    /** Vrai : sur un tiret « - » (note prolongée), la voix se tait après le premier temps ; faux : elle tient la note. */
+    public static volatile boolean holdSilent = true;
+
     // Formants F1..F4 (Hz) d'une voix d'homme, par syllabe : do=o, ré=é, mi=i, fa=a, sol=ɔ, la=a, si=i
     private static final double[][] FORMANTS = {
             {450, 800, 2830, 3500},
@@ -52,8 +55,9 @@ public final class VoiceSynth {
             int onset = ONSET[syl];
             int consLen = (int) (SR * (onset == 3 || onset == 4 ? 0.075 : onset == 2 ? 0.07 : onset == 1 ? 0.03 : 0.025));
             int start = (int) Math.round(pn.start * beatSec * SR) - (int) (consLen * 0.7);   // la consonne précède le temps
-            int len = (pn.dur > 1.0 + 1e-6 ? (int) Math.round(pn.dur * beatSec * SR) - (int) (0.03 * SR)
-                    : (int) Math.round(noteFraction * pn.dur * beatSec * SR)) + (int) (consLen * 0.7);
+            boolean held = pn.dur > 1.0 + 1e-6;
+            int len = (held && !holdSilent ? (int) Math.round(pn.dur * beatSec * SR) - (int) (0.03 * SR)
+                    : (int) Math.round(noteFraction * (held ? 1.0 : pn.dur) * beatSec * SR)) + (int) (consLen * 0.7);
             len = Math.max(len, (int) (0.14 * SR));
             if (start < 0) { len += start; start = 0; }
             if (len <= consLen + 200) continue;
@@ -127,6 +131,41 @@ public final class VoiceSynth {
                     out[start + i] += (float) (tmp[i] * g * env);
                 }
             }
+        }
+        return out;
+    }
+
+    /**
+     * Battement de grosse caisse : un coup à chaque temps (tempo = 60 / beatSec), du temps 0 jusqu'à la fin.
+     * Même longueur que {@link #renderVoice}. Son grave (balayage de 140 à 45 Hz) avec un léger claquement.
+     */
+    public static float[] kick(double beatSec, double totalBeats) {
+        int total = (int) Math.ceil((totalBeats * beatSec + 1.2) * SR);
+        float[] out = new float[total];
+        int n = (int) (0.35 * SR);
+        float[] hit = new float[n];
+        Random rnd = new Random(3);
+        int clickLen = (int) (0.004 * SR);
+        double phase = 0, peak = 1e-9;
+        for (int i = 0; i < n; i++) {
+            double t = i / (double) SR;
+            double f = 45 + 95 * Math.exp(-t * 28);
+            phase += 2 * Math.PI * f / SR;
+            double x = Math.sin(phase) * Math.exp(-t * 9);
+            if (i < clickLen) x += (1.0 - i / (double) clickLen) * 0.35 * (rnd.nextDouble() - 0.5) * 2;
+            hit[i] = (float) x;
+            peak = Math.max(peak, Math.abs(x));
+        }
+        int fade = (int) (0.02 * SR);
+        for (int i = 0; i < n; i++) {
+            double g = 0.9 / peak;
+            if (n - i < fade) g *= (n - i) / (double) fade;
+            hit[i] *= (float) g;
+        }
+        int beats = (int) Math.ceil(totalBeats - 1e-9);
+        for (int b = 0; b < beats; b++) {
+            int start = (int) Math.round(b * beatSec * SR);
+            for (int i = 0; i < n && start + i < total; i++) out[start + i] += hit[i];
         }
         return out;
     }
