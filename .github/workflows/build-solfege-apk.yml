@@ -35,7 +35,7 @@ jobs:
           mkdir -p app $M/java/com/solfege/master $M/res/values $M/res/layout $M/res/drawable
           mv app-build.gradle app/build.gradle
           mv AndroidManifest.xml $M/
-          mv MainActivity.java MusicStaffView.java SoundSynthesizer.java ScoreOmr.java ScoreModel.java VoiceSynth.java ScorePlayer.java ImportController.java SolfaParser.java SolfaAiReader.java LicenseManager.java SettingsController.java HumanVoice.java PsolaSinger.java SpeechifyClient.java SolfakStore.java $M/java/com/solfege/master/
+          mv ./*.java $M/java/com/solfege/master/   # tous les .java de la racine (nouveaux fichiers compris)
           mv colors.xml styles.xml $M/res/values/
           mv activity_main.xml $M/res/layout/
           mv btn_primary.xml btn_soft.xml card_bg.xml chip_bg.xml edit_bg.xml hero_bg.xml nav_bar_bg.xml nav_selected.xml $M/res/drawable/
