@@ -64,6 +64,8 @@ public final class HumanVoice {
         for (int i = 0; i < notes.size(); i++) {
             if (i < syl.size()) {
                 u.add(syl.get(i));
+            } else if (!syl.isEmpty()) {
+                u.add("la");   // plus de paroles : on chante « la » sur la mélodie (et non le nom des notes)
             } else {
                 int s = notes.get(i).syl;
                 u.add(SPOKEN[s >= 0 && s < 7 ? s : 3]);
@@ -219,7 +221,7 @@ public final class HumanVoice {
         List<ScoreModel.PNote> notes = sortedNotes(voice);
         List<String> units = unitsFor(notes, syllables(lyrics));
         final int sr = VoiceSynth.SR;
-        int total = (int) Math.ceil((totalBeats * beatSec + 1.2) * sr);
+        int total = (int) Math.ceil((totalBeats * beatSec + 1.2 + Math.max(0f, VoiceSynth.noteFraction - 1f) * beatSec) * sr);
         float[] out = new float[total];
         Set<String> distinct = new HashSet<>(units);
         int done = 0;

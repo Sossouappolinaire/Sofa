@@ -15,7 +15,7 @@ public final class VoiceSynth {
 
     public static final int SR = 22050;
 
-    /** Part du temps occupée par une note simple (sans « - ») : 0,2 à 0,8. Réglable dans l'app. */
+    /** Part du temps occupée par une note simple (sans « - ») : 0,2 à 5 (20 à 500 %). Au-delà de 1, la note déborde sur les temps suivants. */
     public static volatile float noteFraction = 0.8f;
 
     /** Vrai : sur un tiret « - » (note prolongée), la voix se tait après le premier temps ; faux : elle tient la note. */
@@ -46,7 +46,7 @@ public final class VoiceSynth {
 
     /** Rend une voix en mono (flottants −1..1). */
     public static float[] renderVoice(List<ScoreModel.PNote> notes, boolean female, double beatSec, double totalBeats) {
-        int total = (int) Math.ceil((totalBeats * beatSec + 1.2) * SR);
+        int total = (int) Math.ceil((totalBeats * beatSec + 1.2 + Math.max(0f, noteFraction - 1f) * beatSec) * SR);
         float[] out = new float[total];
         Random rnd = new Random(7);
         for (ScoreModel.PNote pn : notes) {

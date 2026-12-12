@@ -143,7 +143,7 @@ public final class PsolaSinger {
         }
         if (emax < 1e-4) return a;
         int first = 0, last = nb - 1;
-        while (first < nb && e[first] < 0.03 * emax) first++;
+        while (first < nb && e[first] < 0.07 * emax) first++;   // saute le souffle et le bruit de fond d'avant la syllabe
         while (last > first && e[last] < 0.03 * emax) last--;
         a.ts = Math.max(0, (first - 2) * blk);
         int tEnd = Math.min(n, (last + 3) * blk);
@@ -270,9 +270,11 @@ public final class PsolaSinger {
         int P = a.vs - a.ts;
         int M = (int) (a.maxT * 3) + 16;
         float[] buf = new float[P + voicedLen + 2 * M];
-        int fadeP = Math.min(P, SR / 300);
+        int fadeIn = Math.min(P / 2, SR / 150), fadeOut = Math.min(P / 2, SR / 500);
         for (int i = 0; i < P; i++) {
-            double g = i < fadeP ? i / (double) Math.max(1, fadeP) : 1.0;
+            double g = 0.75;   // consonne un peu en retrait : moins de souffle autour de la voyelle
+            if (i < fadeIn) g *= i / (double) Math.max(1, fadeIn);
+            if (P - i < fadeOut) g *= (P - i) / (double) Math.max(1, fadeOut);
             buf[M + i] = (float) (a.x[a.ts + i] * g);
         }
         double vlen = a.ve - a.vs;
@@ -324,6 +326,18 @@ public final class PsolaSinger {
             sum += (double) out[P + i] * out[P + i];
             cnt++;
         }
+        // filtre passe-haut à 80 Hz : supprime les grondements graves autour des notes
+        double alpha = (1.0 / (2 * Math.PI * 80)) / ((1.0 / (2 * Math.PI * 80)) + 1.0 / SR);
+        double yPrev = 0, xPrev = 0;
+        for (int i = 0; i < out.length; i++) {
+            double xi = out[i];
+            double yi = alpha * (yPrev + xi - xPrev);
+            xPrev = xi;
+            yPrev = yi;
+            out[i] = (float) yi;
+        }
+        sum = 0;
+        for (int i = 0; i < voicedLen; i++) sum += (double) out[P + i] * out[P + i];
         double rmsV = Math.sqrt(sum / Math.max(1, cnt)) + 1e-9;
         float gain = (float) (TARGET_RMS / rmsV);
         for (int i = 0; i < out.length; i++) out[i] *= gain;

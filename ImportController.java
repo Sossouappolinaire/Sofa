@@ -96,7 +96,7 @@ public final class ImportController {
     private static final int MIN_BPM = 20, MAX_BPM = 200;   // 1 tempo = 1 temps (une case entre deux « : »)
     private int kickPct = 70;   // volume de la grosse caisse, 0 (coupée) à 100 %
     private boolean holdSilent = true;   // sur « - » : la voix se tait (vrai) ou tient la note (faux)
-    private int notePct = 80;   // part du temps occupée par une note simple (20 à 80 %)
+    private int notePct = 80;   // part du temps occupée par une note simple (20 à 500 %)
     private int bpm = 60;   // tempo normal : 1 temps = 1 seconde
     private List<ScoreModel.Voice> voices = new ArrayList<>();
 
@@ -164,7 +164,7 @@ public final class ImportController {
                     .setNegativeButton("Annuler", null)
                     .show();
         });
-        notePct = Math.max(20, Math.min(80, prefs.getInt("note_pct", 80)));
+        notePct = Math.max(20, Math.min(500, prefs.getInt("note_pct", 80)));
         VoiceSynth.noteFraction = notePct / 100f;
         kickPct = Math.max(0, Math.min(100, prefs.getInt("kick_pct", 70)));
         act.findViewById(R.id.btnKickMinus).setOnClickListener(v -> changeKick(-10));
@@ -410,6 +410,11 @@ public final class ImportController {
         aiProgressHide();
         for (int i = 0; i < 4; i++) etVoice[i].setText(r.voices[i]);
         etLyrics.setText(r.lyrics);
+        final boolean lyricsFound = r.lyrics != null && !r.lyrics.trim().isEmpty();
+        if (lyricsFound) {   // des paroles ont été lues : la voix les chante (on peut revenir aux notes avec le bouton)
+            singLyrics = true;
+            prefs.edit().putBoolean("sing_lyrics", true).apply();
+        }
         int pc = SolfaParser.tonicFromName(r.tonic);
         if (pc >= 0) tonicPc = pc;
         refreshLabels();
@@ -417,7 +422,8 @@ public final class ImportController {
         int total = 0;
         for (ScoreModel.Voice v : voices) total += v.notes.size();
         setStatus("Lecture terminée : tonalité " + SolfaParser.TONIC_NAMES[tonicPc] + ", " + total
-                + " notes. L'IA peut se tromper sur l'écriture manuscrite : vérifiez le texte de chaque voix, corrigez-le si besoin, puis touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
+                + " notes." + (lyricsFound ? " Paroles trouvées : la voix les chantera sur la mélodie (bouton « Chanter » pour revenir aux notes)." : "")
+                + " L'IA peut se tromper sur l'écriture manuscrite : vérifiez le texte de chaque voix, corrigez-le si besoin, puis touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
         if (HumanVoice.available(act)) prefetchVoices();
     }
 
@@ -614,7 +620,9 @@ public final class ImportController {
     }
 
     private void changeNotePct(int delta) {
-        notePct = Math.max(20, Math.min(80, notePct + delta));
+        // pas de 5 jusqu'à 100 %, puis de 20 (120, 140… jusqu'à 500 %)
+        int step = delta > 0 ? (notePct >= 100 ? 20 : 5) : (notePct > 100 ? 20 : 5);
+        notePct = Math.max(20, Math.min(500, notePct + (delta > 0 ? step : -step)));
         VoiceSynth.noteFraction = notePct / 100f;
         prefs.edit().putInt("note_pct", notePct).apply();
         refreshLabels();
