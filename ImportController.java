@@ -94,6 +94,8 @@ public final class ImportController {
     private int tonicPc = 0;
     private final int[] octShift = new int[4];
     private static final int MIN_BPM = 20, MAX_BPM = 200;   // 1 tempo = 1 temps (une case entre deux « : »)
+    private int kickPct = 70;   // volume de la grosse caisse, 0 (coupée) à 100 %
+    private boolean holdSilent = true;   // sur « - » : la voix se tait (vrai) ou tient la note (faux)
     private int notePct = 80;   // part du temps occupée par une note simple (20 à 80 %)
     private int bpm = 60;   // tempo normal : 1 temps = 1 seconde
     private List<ScoreModel.Voice> voices = new ArrayList<>();
@@ -164,9 +166,22 @@ public final class ImportController {
         });
         notePct = Math.max(20, Math.min(80, prefs.getInt("note_pct", 80)));
         VoiceSynth.noteFraction = notePct / 100f;
+        kickPct = Math.max(0, Math.min(100, prefs.getInt("kick_pct", 70)));
+        act.findViewById(R.id.btnKickMinus).setOnClickListener(v -> changeKick(-10));
+        act.findViewById(R.id.btnKickPlus).setOnClickListener(v -> changeKick(10));
+        act.findViewById(R.id.tvKick).setOnClickListener(v -> changeKick(0));   // toucher le texte : retour à 70 %
+        holdSilent = prefs.getBoolean("hold_silent", true);
+        VoiceSynth.holdSilent = holdSilent;
+        act.findViewById(R.id.btnHoldMode).setOnClickListener(v -> {
+            holdSilent = !holdSilent;
+            VoiceSynth.holdSilent = holdSilent;
+            prefs.edit().putBoolean("hold_silent", holdSilent).apply();
+            refreshLabels();
+        });
         act.findViewById(R.id.btnNoteMinus).setOnClickListener(v -> changeNotePct(-5));
         act.findViewById(R.id.btnNotePlus).setOnClickListener(v -> changeNotePct(5));
         act.findViewById(R.id.btnPickVoices).setOnClickListener(v -> pickVoices());
+        act.findViewById(R.id.btnTestVoices).setOnClickListener(v -> testVoices());
 
         act.findViewById(R.id.btnPickImage).setOnClickListener(v -> picker.launch("image/*"));
         act.findViewById(R.id.btnSolfaManual).setOnClickListener(v -> {
@@ -425,6 +440,32 @@ public final class ImportController {
 
     // ------------------------------------------------------------ choix des voix (liste de l'API)
 
+    /** Fait dire « do ré mi fa sol la si » par les deux voix choisies, sans transformation. */
+    private void testVoices() {
+        if (!HumanVoice.available(act)) {
+            setStatus("🎤 Importez d'abord une licence avec clé voix dans ⚙️ Paramètres.");
+            return;
+        }
+        player.stop();
+        stopProgress(false);
+        setStatus("⏳ Test des voix : do ré mi fa sol la si…");
+        exec.submit(() -> {
+            try {
+                final short[] pcm = HumanVoice.testClip(act);
+                ui.post(() -> {
+                    if (!player.play(pcm, VoiceSynth.SR)) {
+                        setStatus("Impossible d'ouvrir la sortie audio du téléphone (volume média coupé ?).");
+                    } else {
+                        setStatus("🔊 Test : voix féminine puis voix masculine, telles que Speechify les dit. "
+                                + "Si elles prononcent mal « do ré mi… », changez-les avec « Choisir les voix » (prenez des voix fr).");
+                    }
+                });
+            } catch (Throwable t) {
+                ui.post(() -> setStatus("Test impossible : " + t.getMessage()));
+            }
+        });
+    }
+
     private void pickVoices() {
         if (!HumanVoice.available(act)) {
             setStatus("🎤 Importez d'abord une licence avec clé voix dans ⚙️ Paramètres.");
@@ -556,6 +597,22 @@ public final class ImportController {
 
     // ------------------------------------------------------------ réglages et affichage
 
+    /**
+     * Gain de la grosse caisse : courbe en carré, pour que chaque pas du réglage s'entende
+     * (100 % = fort, 50 % = environ 12 dB de moins, 20 % = très discret, 0 = coupée).
+     */
+    private float kickGain() {
+        float p = kickPct / 100f;
+        return 0.7f * p * p;
+    }
+
+    private void changeKick(int delta) {
+        kickPct = delta == 0 ? 70 : Math.max(0, Math.min(100, kickPct + delta));
+        prefs.edit().putInt("kick_pct", kickPct).apply();
+        refreshLabels();
+        setStatus("🥁 Grosse caisse : " + (kickPct == 0 ? "coupée" : kickPct + " %") + " (à la prochaine lecture).");
+    }
+
     private void changeNotePct(int delta) {
         notePct = Math.max(20, Math.min(80, notePct + delta));
         VoiceSynth.noteFraction = notePct / 100f;
@@ -572,6 +629,12 @@ public final class ImportController {
         btnLayout.setText("Mise en page : " + layoutLabel(perSystem));
         btnKey.setText("Armure : " + ScoreModel.keyName(keySig));
         btnTonic.setText("Do = " + SolfaParser.TONIC_NAMES[tonicPc]);
+        TextView tvKick = act.findViewById(R.id.tvKick);
+        if (tvKick != null) tvKick.setText(kickPct == 0 ? "🥁 Grosse caisse : coupée" : "🥁 Grosse caisse : " + kickPct + " %");
+        TextView btnHold = act.findViewById(R.id.btnHoldMode);
+        if (btnHold != null) btnHold.setText(holdSilent
+                ? "🤫 Sur les tirets « - » : la voix se tait (touchez pour tenir le son)"
+                : "🎵 Sur les tirets « - » : la voix tient le son (touchez pour se taire)");
         TextView tvNoteLen = act.findViewById(R.id.tvNoteLen);
         if (tvNoteLen != null) tvNoteLen.setText("Note simple : " + notePct + " % du temps");
         if (btnSingMode != null) btnSingMode.setText(singLyrics
@@ -704,6 +767,10 @@ public final class ImportController {
                 final Rendered r = render(snap, which, lyrics, beatSec, total, wantHuman);
                 List<Float> gains = new ArrayList<>();
                 for (int v : which) gains.add(gain(v));
+                if (kickPct > 0) {   // battement de grosse caisse à chaque temps, au tempo choisi
+                    r.bufs.add(VoiceSynth.kick(beatSec, total));
+                    gains.add(kickGain());
+                }
                 final String humanErr = r.humanErr;
                 final boolean human = r.human;
                 short[] pcm = VoiceSynth.mixToPcm(r.bufs, gains, level(which), human ? 0f : 0.22f);
@@ -936,8 +1003,15 @@ public final class ImportController {
                     ui.post(() -> setStatus("Cette voix n'est pas dans le chant enregistré."));
                     return;
                 }
-                final short[] pcm = VoiceSynth.mixToPcm(bufs, gains, level(used), s.meta.optBoolean("voix_humaine", false) ? 0f : 0.22f);
                 final double beatSec = 60.0 / Math.max(MIN_BPM, s.meta.optInt("bpm", 90));
+                if (kickPct > 0) {
+                    int len = 0;
+                    for (float[] b : bufs) len = Math.max(len, b.length);
+                    double totalBeats = Math.max(1.0, (len / (double) VoiceSynth.SR - 1.2) / beatSec);
+                    bufs.add(VoiceSynth.kick(beatSec, totalBeats));
+                    gains.add(kickGain());
+                }
+                final short[] pcm = VoiceSynth.mixToPcm(bufs, gains, level(used), s.meta.optBoolean("voix_humaine", false) ? 0f : 0.22f);
                 ui.post(() -> {
                     if (!player.play(pcm, VoiceSynth.SR)) {
                         setStatus("Impossible d'ouvrir la sortie audio du téléphone (volume média coupé ?). Réessayez.");
