@@ -54,7 +54,13 @@ public final class SolfakStore {
     }
 
     /** Vrai si un emplacement a été choisi et que l'application a toujours le droit d'y écrire. */
+    /** Mode simple : dossier SolfegeMaster/solfak à la racine du téléphone (si l'accès aux fichiers est accordé). */
+    private static boolean files(Context c) {
+        return AppFolder.hasAccess(c) && AppFolder.ensureDirs();
+    }
+
     public static boolean hasFolder(Context c) {
+        if (files(c)) return true;
         Uri t = tree(c);
         if (t == null) return false;
         for (UriPermission p : c.getContentResolver().getPersistedUriPermissions()) {
@@ -118,6 +124,22 @@ public final class SolfakStore {
     /** Liste des chants du dossier (le plus récent d'abord). À appeler hors du thread principal. */
     public static List<Entry> list(Context c) throws Exception {
         List<Entry> out = new ArrayList<>();
+        if (files(c)) {
+            java.io.File[] fs = AppFolder.savesDir().listFiles();
+            if (fs != null) {
+                for (java.io.File f : fs) {
+                    if (!f.isFile() || !f.getName().toLowerCase(Locale.ROOT).endsWith(EXT)) continue;
+                    Entry e = new Entry();
+                    e.name = f.getName().substring(0, f.getName().length() - EXT.length());
+                    e.uri = Uri.fromFile(f);
+                    e.modified = f.lastModified();
+                    e.size = f.length();
+                    out.add(e);
+                }
+            }
+            Collections.sort(out, (a, b) -> Long.compare(b.modified, a.modified));
+            return out;
+        }
         String dir = dirId(c, false);
         if (dir == null) return out;
         Uri tree = tree(c);
@@ -144,6 +166,10 @@ public final class SolfakStore {
 
     /** Ouvre en écriture le fichier « nom.zip » du dossier solfak (remplace un chant de même nom). */
     public static OutputStream openWrite(Context c, String name) throws Exception {
+        if (files(c)) {
+            java.io.File f = new java.io.File(AppFolder.savesDir(), safeName(name) + EXT);
+            return new java.io.FileOutputStream(f, false);
+        }
         ContentResolver cr = c.getContentResolver();
         Uri tree = tree(c);
         String dir = dirId(c, true);
@@ -161,12 +187,17 @@ public final class SolfakStore {
     }
 
     public static boolean delete(Context c, Uri doc) {
+        if ("file".equals(doc.getScheme())) {
+            try { return new java.io.File(doc.getPath()).delete(); } catch (Exception e) { return false; }
+        }
         try { return DocumentsContract.deleteDocument(c.getContentResolver(), doc); } catch (Exception e) { return false; }
     }
 
     /** Lit un chant enregistré (aucune connexion nécessaire). */
     public static Song read(Context c, Uri doc) throws Exception {
-        InputStream raw = c.getContentResolver().openInputStream(doc);
+        InputStream raw = "file".equals(doc.getScheme())
+                ? new java.io.FileInputStream(doc.getPath())
+                : c.getContentResolver().openInputStream(doc);
         if (raw == null) throw new Exception("fichier inaccessible");
         Song s = new Song();
         short[][] pcm = new short[4][];

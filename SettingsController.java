@@ -45,13 +45,55 @@ public class SettingsController {
         btnCheck.setOnClickListener(v -> recheck());
         btnRemove.setOnClickListener(v -> {
             LicenseManager.clear(act);
-            show("Licence retirée de cet appareil.", false);
+            boolean gone = AppFolder.deleteLicence(act);
+            show("Licence retirée de cet appareil" + (gone ? " et supprimée du dossier SolfegeMaster/licence." : "."), false);
             onChange.run();
         });
         refresh();
     }
 
     public void setOnChange(Runnable r) { onChange = r; }
+
+    /**
+     * Dossier SolfegeMaster accessible : s'il contient une licence et que l'application n'en a pas
+     * (réinstallation), elle est importée toute seule ; sinon la licence actuelle y est sauvegardée.
+     */
+    public void autoRestore() {
+        if (!AppFolder.hasAccess(act)) return;
+        if (LicenseManager.hasKey(act)) {
+            AppFolder.syncLicence(act);
+            return;
+        }
+        final byte[] data = AppFolder.readLicence(act);
+        if (data == null) return;
+        show("📁 Licence trouvée dans SolfegeMaster/licence : activation automatique…", false);
+        exec.submit(() -> {
+            try {
+                final LicenseManager.Licence l = LicenseManager.parse(data);
+                final LicenseManager.Check c = LicenseManager.verify(l.key, l.model);
+                final LicenseManager.Check vc = l.voiceKey.isEmpty() || !(c.ok || c.network)
+                        ? null : LicenseManager.verifyVoice(l.voiceKey);
+                ui.post(() -> {
+                    if (c.ok || c.network) {
+                        LicenseManager.save(act, l);
+                        LicenseManager.setOk(act, c.ok);
+                        if (!l.voiceKey.isEmpty()) {
+                            LicenseManager.saveVoice(act, l);
+                            if (vc == null || !vc.ok) LicenseManager.setVoiceOk(act, false);
+                        }
+                        refresh();
+                        tvStatus.append(c.ok ? "\n📁 Licence restaurée automatiquement depuis le dossier SolfegeMaster."
+                                : "\n⚠️ Licence restaurée, mais non vérifiée (pas de connexion) : touchez « Vérifier la licence ».");
+                        onChange.run();
+                    } else {
+                        show("❌ La licence du dossier SolfegeMaster n'est plus valable : " + c.message, false);
+                    }
+                });
+            } catch (Exception e) {
+                ui.post(() -> show("❌ Licence du dossier SolfegeMaster illisible : " + e.getMessage(), false));
+            }
+        });
+    }
 
     public void release() { exec.shutdownNow(); }
 
@@ -110,8 +152,11 @@ public class SettingsController {
                         if (vc != null && !vc.ok)
                             tvStatus.append("\n❌ Clé voix non activée : " + vc.message);
                         tvStatus.append(deleted
-                                ? "\n🗑 Le fichier clicence.kop a été supprimé du téléphone. La clé est gardée uniquement dans l'application."
-                                : "\n⚠️ La clé est bien gardée dans l'application, mais le fichier n'a pas pu être supprimé automatiquement : supprimez-le vous-même (Fichiers → Téléchargements, ou l'appli où vous l'avez reçu) et videz la corbeille.");
+                                ? "\n🗑 Le fichier d'origine a été supprimé."
+                                : "\n⚠️ Le fichier d'origine n'a pas pu être supprimé automatiquement : supprimez-le vous-même si vous le souhaitez.");
+                        tvStatus.append(AppFolder.syncLicence(act)
+                                ? "\n📁 Licence sauvegardée dans SolfegeMaster/licence : elle sera réimportée toute seule si vous réinstallez l'application."
+                                : "\n⚠️ Licence non sauvegardée dans le dossier SolfegeMaster : autorisez l'accès aux fichiers (réouvrez l'application).");
                         onChange.run();
                     } else {
                         show("❌ Licence non activée : " + c.message, false);

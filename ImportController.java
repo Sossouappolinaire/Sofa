@@ -94,6 +94,7 @@ public final class ImportController {
     private int tonicPc = 0;
     private final int[] octShift = new int[4];
     private static final int MIN_BPM = 20, MAX_BPM = 200;   // 1 tempo = 1 temps (une case entre deux « : »)
+    private int notePct = 80;   // part du temps occupée par une note simple (20 à 80 %)
     private int bpm = 60;   // tempo normal : 1 temps = 1 seconde
     private List<ScoreModel.Voice> voices = new ArrayList<>();
 
@@ -161,6 +162,10 @@ public final class ImportController {
                     .setNegativeButton("Annuler", null)
                     .show();
         });
+        notePct = Math.max(20, Math.min(80, prefs.getInt("note_pct", 80)));
+        VoiceSynth.noteFraction = notePct / 100f;
+        act.findViewById(R.id.btnNoteMinus).setOnClickListener(v -> changeNotePct(-5));
+        act.findViewById(R.id.btnNotePlus).setOnClickListener(v -> changeNotePct(5));
         act.findViewById(R.id.btnPickVoices).setOnClickListener(v -> pickVoices());
 
         act.findViewById(R.id.btnPickImage).setOnClickListener(v -> picker.launch("image/*"));
@@ -211,6 +216,11 @@ public final class ImportController {
         buildVolumeRows();
         showMode();
         refreshLabels();
+        refreshSolfak();
+    }
+
+    /** Le dossier SolfegeMaster est prêt (accès accordé) : recharge la liste des chants enregistrés. */
+    public void refreshStorage() {
         refreshSolfak();
     }
 
@@ -456,6 +466,7 @@ public final class ImportController {
                     String fId = female ? v.id : LicenseManager.voiceFemale(act);
                     String mId = female ? LicenseManager.voiceMale(act) : v.id;
                     LicenseManager.setVoiceIds(act, fId, mId);
+                    AppFolder.syncLicence(act);   // garde les voix choisies dans la licence sauvegardée
                     if (female) {
                         chooseVoice(all, false);
                     } else {
@@ -545,6 +556,13 @@ public final class ImportController {
 
     // ------------------------------------------------------------ réglages et affichage
 
+    private void changeNotePct(int delta) {
+        notePct = Math.max(20, Math.min(80, notePct + delta));
+        VoiceSynth.noteFraction = notePct / 100f;
+        prefs.edit().putInt("note_pct", notePct).apply();
+        refreshLabels();
+    }
+
     private void changeTempo(int delta) {
         bpm = Math.max(MIN_BPM, Math.min(MAX_BPM, bpm + delta));
         refreshLabels();
@@ -554,6 +572,8 @@ public final class ImportController {
         btnLayout.setText("Mise en page : " + layoutLabel(perSystem));
         btnKey.setText("Armure : " + ScoreModel.keyName(keySig));
         btnTonic.setText("Do = " + SolfaParser.TONIC_NAMES[tonicPc]);
+        TextView tvNoteLen = act.findViewById(R.id.tvNoteLen);
+        if (tvNoteLen != null) tvNoteLen.setText("Note simple : " + notePct + " % du temps");
         if (btnSingMode != null) btnSingMode.setText(singLyrics
                 ? "📝 Chanter : les paroles (touchez pour chanter les notes)"
                 : "🎵 Chanter : les notes do ré mi… (touchez pour chanter les paroles)");
@@ -686,7 +706,7 @@ public final class ImportController {
                 for (int v : which) gains.add(gain(v));
                 final String humanErr = r.humanErr;
                 final boolean human = r.human;
-                short[] pcm = VoiceSynth.mixToPcm(r.bufs, gains, level(which));
+                short[] pcm = VoiceSynth.mixToPcm(r.bufs, gains, level(which), human ? 0f : 0.22f);
                 final String note = humanErr == null ? ""
                         : "\n(Voix humaine indisponible : " + humanErr + ". Voix synthétique utilisée.)";
                 final String kind = human ? " — voix humaine" : "";
@@ -916,7 +936,7 @@ public final class ImportController {
                     ui.post(() -> setStatus("Cette voix n'est pas dans le chant enregistré."));
                     return;
                 }
-                final short[] pcm = VoiceSynth.mixToPcm(bufs, gains, level(used));
+                final short[] pcm = VoiceSynth.mixToPcm(bufs, gains, level(used), s.meta.optBoolean("voix_humaine", false) ? 0f : 0.22f);
                 final double beatSec = 60.0 / Math.max(MIN_BPM, s.meta.optInt("bpm", 90));
                 ui.post(() -> {
                     if (!player.play(pcm, VoiceSynth.SR)) {

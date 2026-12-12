@@ -190,7 +190,16 @@ public final class HumanVoice {
             if (!an.valid()) continue;
             int onset = an.onsetSamples();
             int start = (int) Math.round(pn.start * beatSec * sr);
-            int lv = Math.max((int) Math.round(pn.dur * beatSec * sr) - (int) (0.03 * sr), (int) (0.14 * sr));
+            int noteLen = (int) Math.round(pn.dur * beatSec * sr);
+            int lv;
+            if (pn.dur > 1.0 + 1e-6) {
+                // note prolongée (tiret « - » ou liaison) : tenue presque toute sa durée
+                lv = noteLen - Math.min((int) (0.06 * sr), noteLen / 8);
+            } else {
+                // note simple : durée = part réglable du temps (20 à 80 %), le reste est un silence avant la suivante
+                lv = (int) (VoiceSynth.noteFraction * noteLen);
+            }
+            lv = Math.max(lv, Math.min(noteLen, (int) (0.10 * sr)));
             float[] seg = PsolaSinger.render(an, VoiceSynth.midiToHz(pn.midi), lv);
             int off = start - onset;
             for (int j = 0; j < seg.length; j++) {

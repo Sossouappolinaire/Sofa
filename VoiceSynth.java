@@ -15,6 +15,9 @@ public final class VoiceSynth {
 
     public static final int SR = 22050;
 
+    /** Part du temps occupée par une note simple (sans « - ») : 0,2 à 0,8. Réglable dans l'app. */
+    public static volatile float noteFraction = 0.8f;
+
     // Formants F1..F4 (Hz) d'une voix d'homme, par syllabe : do=o, ré=é, mi=i, fa=a, sol=ɔ, la=a, si=i
     private static final double[][] FORMANTS = {
             {450, 800, 2830, 3500},
@@ -49,7 +52,8 @@ public final class VoiceSynth {
             int onset = ONSET[syl];
             int consLen = (int) (SR * (onset == 3 || onset == 4 ? 0.075 : onset == 2 ? 0.07 : onset == 1 ? 0.03 : 0.025));
             int start = (int) Math.round(pn.start * beatSec * SR) - (int) (consLen * 0.7);   // la consonne précède le temps
-            int len = (int) Math.round(pn.dur * beatSec * SR) - (int) (0.03 * SR) + (int) (consLen * 0.7);
+            int len = (pn.dur > 1.0 + 1e-6 ? (int) Math.round(pn.dur * beatSec * SR) - (int) (0.03 * SR)
+                    : (int) Math.round(noteFraction * pn.dur * beatSec * SR)) + (int) (consLen * 0.7);
             len = Math.max(len, (int) (0.14 * SR));
             if (start < 0) { len += start; start = 0; }
             if (len <= consLen + 200) continue;
@@ -134,6 +138,11 @@ public final class VoiceSynth {
 
     /** Idem ; {@code level} règle le niveau général (1 = normal, 0,5 = deux fois moins fort). */
     public static short[] mixToPcm(List<float[]> voices, List<Float> gains, float level) {
+        return mixToPcm(voices, gains, level, 0.22f);
+    }
+
+    /** Idem ; {@code reverb} = quantité d'écho (0 = aucun, 0,22 = voix synthétique habituelle). */
+    public static short[] mixToPcm(List<float[]> voices, List<Float> gains, float level, float reverb) {
         int len = 0;
         for (float[] v : voices) len = Math.max(len, v.length);
         float[] mix = new float[len];
@@ -154,7 +163,7 @@ public final class VoiceSynth {
         }
         double peak = 1e-9;
         for (int i = 0; i < len; i++) {
-            mix[i] = mix[i] + 0.22f * wet[i] / 3f;
+            mix[i] = mix[i] + reverb * wet[i] / 3f;
             peak = Math.max(peak, Math.abs(mix[i]));
         }
         short[] pcm = new short[len];

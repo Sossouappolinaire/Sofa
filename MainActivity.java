@@ -444,6 +444,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        AppFolder.onResume(this);
+        if (AppFolder.hasAccess(this)) {
+            if (settingsController != null) settingsController.autoRestore();
+            if (importController != null) importController.refreshStorage();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         songPlayer.stop();
         if (importController != null) importController.release();

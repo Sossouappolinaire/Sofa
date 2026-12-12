@@ -277,6 +277,9 @@ public final class PsolaSinger {
         }
         double vlen = a.ve - a.vs;
         double A = a.susA - a.vs, S = Math.max(1, a.susB - a.susA), R = a.ve - a.susB;
+        // Tempo lent : la voyelle entière est ralentie (attaque, milieu et fin étirés ensemble, jusqu'à 3 fois),
+        // le reste de la note étant tenu au milieu. Le son se prononce donc lentement jusqu'à sa fin.
+        double stretch = Math.max(1.0, Math.min(3.0, voicedLen / vlen));
         double ts = 0;
         int base = M + P;
         while (ts < voicedLen) {
@@ -286,10 +289,10 @@ public final class PsolaSinger {
             double Ts = SR / hz;
             double ta;
             if (voicedLen <= vlen) ta = ts * vlen / voicedLen;
-            else if (ts < A) ta = ts;
-            else if (ts > voicedLen - R) ta = vlen - (voicedLen - ts);
+            else if (ts < A * stretch) ta = ts / stretch;                                   // attaque ralentie
+            else if (ts > voicedLen - R * stretch) ta = vlen - (voicedLen - ts) / stretch;  // fin ralentie
             else {
-                double m = (ts - A) % (2 * S);
+                double m = ((ts - A * stretch) / stretch) % (2 * S);                        // milieu tenu, lent aller-retour
                 ta = A + (m < S ? m : 2 * S - m);
             }
             int k = nearest(a.marks, a.vs + (int) Math.round(ta));
