@@ -60,14 +60,15 @@ public final class StaffToSolfa {
         sb.append("drmfslt".charAt(deg));
         if (alter > 0) sb.append('♯');
         else if (alter < 0) sb.append('♭');
-        for (int i = 0; i < Math.abs(oct); i++) sb.append(oct > 0 ? '\'' : ',');
+        if (oct > 0) for (int i = 0; i < oct; i++) sb.append('\'');
+        else if (oct < 0) sb.append(oct == -1 ? "₁" : oct == -2 ? "₂" : "₃");   // octave en dessous : d₁
         return sb.toString();
     }
 
     /** Une fraction de temps : « - », silence (chaîne vide) ou notes concaténées. */
     private static String slot(String raw, int voice, int ks) {
         String s = raw.trim();
-        if (s.matches("[-–—_=]+")) return "-";
+        if (s.matches("[-–—_=]+")) return "_";   // prolongation (le tiret « - » du solfège est un silence)
         Matcher m = NOTE.matcher(s);
         StringBuilder sb = new StringBuilder();
         while (m.find()) sb.append(noteToSolfa(m.group(1).charAt(0), m.group(2), Integer.parseInt(m.group(3)), voice, ks));

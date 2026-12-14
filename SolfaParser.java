@@ -7,14 +7,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Lecture du solfège chiffré (tonic sol-fa) : d r m f s l t, ' = octave haute, , = octave basse,
- * ':' sépare les temps, '-' prolonge la note, '|' sépare les mesures, temps vide ou '0' = silence.
- * Dans un temps, un point '.' sépare des fractions égales du temps (d.r = deux demi-temps ;
- * d.-.-.r = trois quarts de temps puis un quart) ; '-' y prolonge la note, '0' y marque un silence.
- * Comme dans le cours : croche = point (1/2 temps), double croche = virgule (1/4 de temps) : dans un temps qui
- * contient un point, une virgule suivie d'une note, d'un '-' ou d'un '0' sépare des quarts de temps
- * (d,r.m,f = quatre doubles croches). Ailleurs, une virgule après une lettre reste « octave en dessous » (s,) ;
- * dans un temps à points, '_' marque alors l'octave en dessous (s_).
+ * Lecture du solfège chiffré (tonic sol-fa, partition hors portée) : d r m f s l t, ' = octave haute (d'),
+ * un « ₁ » écrit sous la lettre (d₁) = octave en dessous (₂ = deux octaves), ',' ou '_' aussi (s, s_), ':' sépare les temps, '|' sépare les mesures.
+ * Le tiret '-' (ou – —) marque un SILENCE ; un temps vide ou '0' est aussi un silence.
+ * Le point-virgule ';' sépare des DEMI-TEMPS dans un temps (d;r = deux demi-temps).
+ * Le point '.' sépare aussi des fractions égales du temps (d.r = deux demi-temps) ; dans un temps qui contient
+ * un point, une virgule suivie d'une note, d'un '-' ou d'un '0' sépare des quarts de temps (d,r.m,f).
+ * Pour prolonger une note sur un temps entier (blanche, ronde), on écrit '_' ou '=' seul dans le temps.
  * Aucune dépendance Android.
  */
 public final class SolfaParser {
@@ -26,8 +25,11 @@ public final class SolfaParser {
     private static final int[] BASE_MIDI = {60, 60, 48, 48};
 
     private static final Pattern NOTE = Pattern.compile(
-            "(sol|do|ré|re|mi|fa|la|si|ti|[drmfslt1-7])([#♯♭b]?)((?:['’‘ʼ`´^]|,|_)*)",
+            "(sol|do|ré|re|mi|fa|la|si|ti|[drmfslt1-7])([#♯♭b]?)((?:['’‘ʼ`´^]|,|_|[₁₂₃¹²³])*)",
             Pattern.CASE_INSENSITIVE);
+
+    /** Virgule qui sépare deux fractions : suivie d'une note, d'un tiret (silence), d'un 0 ou d'un signe de prolongation. */
+    private static final String COMMA_SPLIT = ",(?=[drmfsltDRMFSLT0-7\\-–—_=])";
 
     private static final class Cell {
         static final int NOTES = 0, HOLD = 1, REST = 2, SUB = 3;
@@ -58,7 +60,7 @@ public final class SolfaParser {
 
     private static Cell parseCell(String s) {
         s = s.replace('·', '.').replace('•', '.');
-        if (s.indexOf('.') >= 0) {
+        if (s.indexOf(';') < 0 && s.indexOf('.') >= 0) {
             // fractions de temps ; les fractions vides aux deux bouts (point de ponctuation) sont ignorées
             List<String> parts = new ArrayList<>(java.util.Arrays.asList(s.split("\\.", -1)));
             while (!parts.isEmpty() && parts.get(0).isEmpty()) parts.remove(0);
@@ -71,12 +73,22 @@ public final class SolfaParser {
             }
             s = parts.isEmpty() ? "" : parts.get(0);
         }
+        // point-virgule : demi-temps (chaque morceau peut contenir lui-même des points ou des quarts)
+        if (s.indexOf(';') >= 0) {
+            List<String> halves = new ArrayList<>(java.util.Arrays.asList(s.split(";", -1)));
+            if (halves.size() >= 2) {
+                Cell c = new Cell();
+                c.type = Cell.SUB;
+                for (String x : halves) c.sub.add(parseCell(x.replace(";", "")));
+                return c;
+            }
+        }
         return parseSimple(s);
     }
 
     /** Une moitié de temps : des quarts séparés par une virgule suivie d'une note, d'un '-' ou d'un '0'. */
     private static Cell parseHalf(String s) {
-        String[] q = s.split(",(?=[drmfsltDRMFSLT0-7\\-–—])", -1);
+        String[] q = s.split(COMMA_SPLIT, -1);
         if (q.length < 2) return parseSimple(s);
         Cell c = new Cell();
         c.type = Cell.SUB;
@@ -87,7 +99,8 @@ public final class SolfaParser {
     private static Cell parseSimple(String s) {
         Cell c = new Cell();
         if (s.isEmpty()) { c.type = Cell.REST; return c; }
-        if (s.matches("[-–—_=]+")) { c.type = Cell.HOLD; return c; }
+        if (s.matches("[-–—]+")) { c.type = Cell.REST; return c; }   // tiret = silence
+        if (s.matches("[_=]+")) { c.type = Cell.HOLD; return c; }    // prolonge la note précédente
         Matcher mt = NOTE.matcher(s);
         while (mt.find()) {
             String n = mt.group(1).toLowerCase();
@@ -105,8 +118,10 @@ public final class SolfaParser {
             int alter = acc.isEmpty() ? 0 : (acc.equals("#") || acc.equals("♯")) ? 1 : -1;
             int oct = 0;
             for (char ch : mt.group(3).toCharArray()) {
-                if (ch == ',' || ch == '_') oct--;
-                else oct++;
+                if (ch == ',' || ch == '_' || ch == '₁' || ch == '¹') oct--;      // octave en dessous
+                else if (ch == '₂' || ch == '²') oct -= 2;
+                else if (ch == '₃' || ch == '³') oct -= 3;
+                else oct++;                                                     // apostrophe : octave au-dessus
             }
             c.notes.add(new int[]{deg, alter, oct});
         }
@@ -193,8 +208,8 @@ public final class SolfaParser {
     /** Exemple court (début d'« Il m'a sauvé », mesures de 4 temps) pour essayer la lecture sans image. */
     public static String[] example() {
         return new String[]{
-                ":s:s:s | d':-:-:- | s:-:-:- | r':-:-:-",
-                ":m:m:m | m:-:-:- | m:-:-:- | t,:-:-:-",
+                ":s:s:s | d':_:_:_ | s:_:_:_ | r':_:_:_",
+                ":m:m:m | m:_:_:_ | m:_:_:_ | t,:_:_:_",
                 "| d:m:s:d' | d':d':d':d' | s:s:s:s",
                 "| d:d:d:d | d:d:d:d | s,:s,:s,:s,"};
     }

@@ -157,29 +157,110 @@ public final class SeparPdf {
         return s;
     }
 
+    /** Les mesures d'une ligne de texte (séparées par « | »), sans les mesures vides de la fin. */
+    private static String[] measuresOf(String line) {
+        if (line == null) return new String[0];
+        String[] p = line.split("\\|", -1);
+        int n = p.length;
+        while (n > 0 && p[n - 1].trim().isEmpty()) n--;
+        String[] out = new String[n];
+        for (int i = 0; i < n; i++) out[i] = p[i].replaceAll("\\s+", "");
+        return out;
+    }
+
+    /**
+     * Mise en page « une mesure = une case » : chaque ligne du PDF est un tableau, une colonne par mesure
+     * (4 temps, séparés par « : »), une barre de mesure entre deux colonnes et à chaque bord, les voix l'une
+     * sous l'autre. Les mesures sont donc alignées entre les voix, et on ne passe à la mesure suivante
+     * qu'après la barre, comme sur une partition en solfège chiffré écrite à la main.
+     */
     private static void drawTogether(Pager pg, SeparStore.Entry e, List<Integer> inc) {
         float labelW = 18;
-        float size = fitSize(e, inc, W - 2 * M - labelW, 10);
-        Paint txt = paint(size, false, Typeface.MONOSPACE);
-        Paint lab = paint(size + 1, true, Typeface.SANS_SERIF);
-        Paint num = paint(8, false, Typeface.SANS_SERIF);
-        num.setColor(Color.GRAY);
-        float rowH = size + 6;
         int nl = maxLines(e, inc);
+        int cols = 1;
+        String widest = "";
+        for (int v : inc) {
+            for (String l : lines(e.voices[v])) {
+                String[] ms = measuresOf(l);
+                cols = Math.max(cols, ms.length);
+                for (String m : ms) if (m.length() > widest.length()) widest = m;
+            }
+        }
+        float tableW = W - 2 * M;
+        float colW = (tableW - labelW) / cols;
+        // police réduite si la mesure la plus chargée ne tient pas dans sa colonne
+        float size = 11;
+        Paint txt = paint(size, false, Typeface.MONOSPACE);
+        while (size > 5 && txt.measureText(widest) > colW - 8) {
+            size -= 0.5f;
+            txt.setTextSize(size);
+        }
+        txt.setTextAlign(Paint.Align.CENTER);
+        Paint lab = paint(size + 1, true, Typeface.SANS_SERIF);
+        Paint num = paint(8, true, Typeface.SANS_SERIF);
+        num.setColor(Color.DKGRAY);
+        num.setTextAlign(Paint.Align.CENTER);
+        Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bar.setColor(Color.BLACK);
+        bar.setStrokeWidth(0.9f);
+        Paint thick = new Paint(Paint.ANTI_ALIAS_FLAG);
+        thick.setColor(Color.BLACK);
+        thick.setStrokeWidth(2f);
+        float rowH = size + 7;
+        int measureNo = 1;
         for (int li = 0; li < nl; li++) {
-            float block = 12 + inc.size() * rowH + 8;
-            pg.ensure(block);
-            pg.cv.drawText("mesures " + (li * 4 + 1) + " à " + (li * 4 + 4), M, pg.y + 8, num);
-            pg.y += 12;
+            int here = 0;                                   // nombre de mesures de cette ligne (toutes voix)
             for (int v : inc) {
                 String[] ls = lines(e.voices[v]);
-                pg.y += rowH;
-                pg.cv.drawText(SHORT[v], M, pg.y - 2, lab);
-                if (li < ls.length) pg.cv.drawText(ls[li], M + labelW, pg.y - 2, txt);
+                if (li < ls.length) here = Math.max(here, measuresOf(ls[li]).length);
             }
-            pg.y += 8;
+            if (here == 0) continue;
+            float tableH = inc.size() * rowH + 6;
+            pg.ensure(tableH + 20);
+            pg.y += 14;
+            float top = pg.y;
+            float left = M;
+            float right = M + labelW + here * colW;
+            // numéro de chaque mesure, au-dessus de sa colonne
+            for (int k = 0; k < here; k++) {
+                pg.cv.drawText(String.valueOf(measureNo + k), left + labelW + k * colW + colW / 2f, top - 3, num);
+            }
+            // cadre, séparation des noms de voix, barres de mesure
+            pg.cv.drawLine(left, top, right, top, bar);
+            pg.cv.drawLine(left, top + tableH, right, top + tableH, bar);
+            pg.cv.drawLine(left, top, left, top + tableH, bar);
+            pg.cv.drawLine(left + labelW, top, left + labelW, top + tableH, bar);
+            for (int k = 1; k <= here; k++) {
+                float bx = left + labelW + k * colW;
+                boolean fin = k == here && measureNo + here - 1 >= totalMeasures(e, inc);
+                pg.cv.drawLine(bx, top, bx, top + tableH, fin ? thick : bar);
+            }
+            // voix, l'une sous l'autre, chaque mesure centrée dans sa colonne
+            float y = top + 3;
+            for (int v : inc) {
+                y += rowH;
+                pg.cv.drawText(SHORT[v], left + 4, y - 3, lab);
+                String[] ls = lines(e.voices[v]);
+                String[] ms = li < ls.length ? measuresOf(ls[li]) : new String[0];
+                for (int k = 0; k < ms.length && k < here; k++) {
+                    pg.cv.drawText(ms[k], left + labelW + k * colW + colW / 2f, y - 3, txt);
+                }
+            }
+            measureNo += here;
+            pg.y = top + tableH + 6;
         }
         legend(pg, e, inc);
+    }
+
+    /** Nombre total de mesures du morceau (pour repérer la dernière barre, plus épaisse). */
+    private static int totalMeasures(SeparStore.Entry e, List<Integer> inc) {
+        int n = 0;
+        for (int v : inc) {
+            int c = 0;
+            for (String l : lines(e.voices[v])) c += measuresOf(l).length;
+            n = Math.max(n, c);
+        }
+        return n;
     }
 
     private static void drawOnePerPage(Pager pg, SeparStore.Entry e, List<Integer> inc) {
@@ -217,7 +298,7 @@ public final class SeparPdf {
         pg.y += 16;
         StringBuilder sb = new StringBuilder();
         for (int v : inc) sb.append(sb.length() == 0 ? "" : "   ").append(SHORT[v]).append(" = ").append(ScoreModel.VOICE_NAMES[v]);
-        pg.cv.drawText(sb + "   ·   ' note plus haute, , note plus basse, - note tenue, 0 silence, : sépare les temps", M, pg.y, p);
+        pg.cv.drawText(sb + "   ·   d' octave au-dessus, d₁ octave en dessous, - note tenue, 0 silence, : sépare les temps", M, pg.y, p);
     }
 
     // ------------------------------------------------------------------ portées

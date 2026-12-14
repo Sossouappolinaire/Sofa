@@ -484,7 +484,8 @@ public final class VoiceSplitter {
         sb.append(LETTERS.charAt(DEG[r]));
         if (ALT[r] > 0) sb.append('♯');
         if (ALT[r] < 0) sb.append('♭');
-        for (int i = 0; i < Math.abs(oct); i++) sb.append(oct > 0 ? '\'' : (dotted ? '_' : ','));
+        if (oct > 0) for (int i = 0; i < oct; i++) sb.append('\'');
+        else if (oct < 0) sb.append(oct == -1 ? "₁" : oct == -2 ? "₂" : "₃");   // octave en dessous : d₁
         return sb.toString();
     }
 
@@ -511,7 +512,7 @@ public final class VoiceSplitter {
 
     private static String atom(int i, int[] type, int[] pitch, int base, boolean dotted) {
         if (type[i] == ONSET) return token(pitch[i], base, dotted);
-        return type[i] == HOLD ? "-" : "0";
+        return type[i] == HOLD ? "_" : "0";
     }
 
     private static String cell(int i, int[] type, int[] pitch, int base) {
