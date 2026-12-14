@@ -65,7 +65,8 @@ public final class SeparPdf {
             pg.close();
             return save(c, SeparStore.safe(title) + ".pdf", pg.pdf);
         } finally {
-            pg.pdf.close();
+            try { pg.finish(); } catch (Throwable ignored) { }   // page restée ouverte si le dessin a échoué
+            try { pg.pdf.close(); } catch (Throwable ignored) { }
         }
     }
 
@@ -522,11 +523,15 @@ public final class SeparPdf {
         try {
             if (AppFolder.hasAccess(c) && AppFolder.ensureDirs()) {
                 File f = uniqueFile(AppFolder.pdfDir(), name);
+                boolean ok = false;
                 FileOutputStream fos = new FileOutputStream(f);
                 try {
                     pdf.writeTo(fos);
+                    ok = true;
                 } finally {
                     fos.close();
+                    if (!ok) //noinspection ResultOfMethodCallIgnored
+                        f.delete();   // pas de PDF à moitié écrit
                 }
                 try {
                     s.uri = androidx.core.content.FileProvider.getUriForFile(c, c.getPackageName() + ".files", f);
@@ -558,7 +563,7 @@ public final class SeparPdf {
             File dir = c.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
             if (dir == null) dir = c.getFilesDir();
             if (!dir.exists()) dir.mkdirs();
-            File f = new File(dir, name);
+            File f = uniqueFile(dir, name);   // ne jamais écraser un PDF précédent
             FileOutputStream os = new FileOutputStream(f);
             try {
                 pdf.writeTo(os);
@@ -566,6 +571,9 @@ public final class SeparPdf {
                 os.close();
             }
             s.where = f.getAbsolutePath();
+            try {
+                s.uri = androidx.core.content.FileProvider.getUriForFile(c, c.getPackageName() + ".files", f);
+            } catch (Exception ignored) { }
         }
         return s;
     }

@@ -463,6 +463,9 @@ public class MainActivity extends AppCompatActivity {
         if (AppFolder.hasAccess(this)) {
             if (settingsController != null) settingsController.autoRestore();
             if (importController != null) importController.refreshStorage();
+            // les séparations sauvées dans SolfegeMaster/separations réapparaissent (hors ligne, après réinstallation)
+            if (separController != null) separController.refresh();
+            if (importController != null) importController.refreshSeparInfo();
         }
     }
 

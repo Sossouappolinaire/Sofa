@@ -46,6 +46,8 @@ public final class SeparStore {
     static String safe(String s) {
         String t = s == null ? "" : s.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim();
         if (t.length() > 80) t = t.substring(0, 80);
+        // pas de point en tête (fichier caché, « .. ») ni en fin de nom
+        t = t.replaceAll("^\\.+", "").replaceAll("[.\\s]+$", "").trim();
         return t.isEmpty() ? "chanson" : t;
     }
 
@@ -75,8 +77,16 @@ public final class SeparStore {
         } finally {
             out.close();
         }
-        if (f.exists() && !f.delete()) throw new java.io.IOException("écriture impossible");
-        if (!tmp.renameTo(f)) throw new java.io.IOException("écriture impossible");
+        // renameTo remplace l'ancien fichier ; on ne supprime l'ancien qu'en dernier recours
+        if (!tmp.renameTo(f)) {
+            //noinspection ResultOfMethodCallIgnored
+            f.delete();
+            if (!tmp.renameTo(f)) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                throw new java.io.IOException("écriture impossible");
+            }
+        }
     }
 
     static synchronized void save(Context c, Entry e) throws Exception {

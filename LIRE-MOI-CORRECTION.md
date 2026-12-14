@@ -43,3 +43,13 @@ Les PDF exportés sont maintenant enregistrés dans `SolfegeMaster/pdf/` (même 
 
 - **« 💾 Sauver la séparation (hors ligne) »** (bouton sous le résultat, et dans le menu de chaque chanson de la liste) : demande un nom puis range les 4 voix, la tonalité et le tempo dans `SolfegeMaster/separations/<nom>.json`. La liste « Chansons déjà séparées » lit aussi ce dossier : on rouvre la chanson dans Import sans connexion, même après une réinstallation. Un même nom remplace la version précédente ; « Supprimer » (avec confirmation) efface aussi le fichier du dossier.
 - **PDF :** le champ « Nom du PDF » donne le titre et le nom du fichier. On peut enregistrer autant de fois qu'on veut : chaque PDF est créé sous le nom donné, et si ce nom existe déjà on ajoute (2), (3)… pour ne rien écraser.
+
+## Vérification du code : erreurs corrigées (sauvegarde et PDF)
+
+- **PDF écrasé (Android 9 et moins)** : sans dossier SolfegeMaster, le PDF remplaçait le précédent du même nom. Il passe maintenant par `uniqueFile` : nom donné, puis (2), (3)… Le bouton « Ouvrir » fonctionne aussi dans ce cas.
+- **PDF à moitié écrit** : si l'écriture échoue, le fichier incomplet est supprimé.
+- **Page PDF restée ouverte** après une erreur de dessin : elle est refermée proprement avant la fermeture du document.
+- **Séparations du dossier invisibles après autorisation / réinstallation** : à la reprise de l'appli, les listes (Séparer et Import) sont relues dès que l'accès aux fichiers est accordé.
+- **Écriture du JSON** : l'ancien fichier n'est plus supprimé avant que le nouveau soit en place.
+- **Noms de fichier** : plus de nom commençant ou finissant par un point (« .. », fichier caché).
+- Boutons PDF / Sauver masqués pendant une nouvelle séparation ; message du PDF indiquant le vrai emplacement (dossier ou Téléchargements).

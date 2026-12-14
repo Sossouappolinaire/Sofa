@@ -255,6 +255,8 @@ public final class SeparController {
         layoutProgress.setVisibility(View.VISIBLE);
         tvResult.setVisibility(View.GONE);
         btnOpen.setVisibility(View.GONE);
+        btnPdf.setVisibility(View.GONE);
+        btnSave.setVisibility(View.GONE);
         live(2f, "Préparation du fichier");
         keepAlive("Séparation en cours chez MVSEP");
 
@@ -658,7 +660,7 @@ public final class SeparController {
     private void pdfDone(final SeparPdf.Saved saved) {
         AlertDialog.Builder b = new AlertDialog.Builder(act)
                 .setTitle("✅ PDF enregistré")
-                .setMessage("Dossier de l'application :\n" + saved.where)
+                .setMessage("Enregistré sous :\n" + saved.where)
                 .setNegativeButton("Fermer", null);
         if (saved.uri != null) {
             b.setPositiveButton("Ouvrir", (d, w) -> {
