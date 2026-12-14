@@ -224,9 +224,14 @@ public final class HumanVoice {
         int total = (int) Math.ceil((totalBeats * beatSec + 1.2 + Math.max(0f, VoiceSynth.noteFraction - 1f) * beatSec) * sr);
         float[] out = new float[total];
         Set<String> distinct = new HashSet<>(units);
+        boolean noteNames = syllables(lyrics).isEmpty();   // la voix dit le nom des notes (pas de paroles)
+        double meanMidi = 0;
+        for (ScoreModel.PNote q : notes) meanMidi += q.midi;
+        meanMidi = notes.isEmpty() ? 60 : meanMidi / notes.size();
         int done = 0;
         for (int i = 0; i < notes.size(); i++) {
             ScoreModel.PNote pn = notes.get(i);
+            if (noteNames && !VoiceRegle.spoken(pn.syl)) continue;   // Règle : note non prononcée
             if (pr != null && i == 0) pr.update(0, distinct.size(), "");
             PsolaSinger.Analysed an = sample(c, key, vid, units.get(i));
             if (!an.valid()) continue;
@@ -244,7 +249,7 @@ public final class HumanVoice {
                 lv = (int) (VoiceSynth.noteFraction * Math.min(1.0, pn.dur) * beatSec * sr);
             }
             lv = Math.max(lv, Math.min(noteLen, (int) (0.10 * sr)));
-            float[] seg = PsolaSinger.render(an, VoiceSynth.midiToHz(pn.midi), lv);
+            float[] seg = PsolaSinger.render(an, VoiceSynth.midiToHz(VoiceRegle.pitch(pn.midi, meanMidi)), lv);   // Règle : écart de hauteur
             int off = start - onset;
             for (int j = 0; j < seg.length; j++) {
                 int idx = off + j;

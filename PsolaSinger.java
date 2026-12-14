@@ -314,8 +314,8 @@ public final class PsolaSinger {
         }
         float[] out = Arrays.copyOfRange(buf, M, M + P + voicedLen);
         // enveloppe de la voyelle : attaque courte, relâchement
-        int atk = Math.min(voicedLen / 4, (int) (0.008 * SR));
-        int rel = Math.min(voicedLen / 2, (int) (0.07 * SR));
+        int atk = Math.min(voicedLen / 4, (int) (0.004 * SR));   // Règle timbres : fondu d'entrée 4 ms
+        int rel = Math.min(voicedLen / 2, (int) (0.04 * SR));    // Règle timbres : fondu de sortie 40 ms
         double sum = 0;
         int cnt = 0;
         for (int i = 0; i < voicedLen; i++) {

@@ -34,7 +34,7 @@ public final class VoiceSynth {
     // Consonne d'attaque : 0 = sonore douce, 1 = « d » (claquement), 2 = « m » (nasale), 3 = « f », 4 = « s »
     private static final int[] ONSET = {1, 0, 2, 3, 4, 0, 4};
 
-    public static double midiToHz(int midi) {
+    public static double midiToHz(double midi) {
         return 440.0 * Math.pow(2.0, (midi - 69) / 12.0);
     }
 
@@ -49,9 +49,13 @@ public final class VoiceSynth {
         int total = (int) Math.ceil((totalBeats * beatSec + 1.2 + Math.max(0f, noteFraction - 1f) * beatSec) * SR);
         float[] out = new float[total];
         Random rnd = new Random(7);
+        double meanMidi = 0;
+        for (ScoreModel.PNote pn : notes) meanMidi += pn.midi;
+        meanMidi = notes.isEmpty() ? 60 : meanMidi / notes.size();
         for (ScoreModel.PNote pn : notes) {
             int syl = pn.syl >= 0 && pn.syl < 7 ? pn.syl : 3;
-            double f0 = midiToHz(pn.midi);
+            if (!VoiceRegle.spoken(pn.syl)) continue;   // Règle : note non prononcée
+            double f0 = midiToHz(VoiceRegle.pitch(pn.midi, meanMidi));   // Règle : écart de hauteur
             int onset = ONSET[syl];
             int consLen = (int) (SR * (onset == 3 || onset == 4 ? 0.075 : onset == 2 ? 0.07 : onset == 1 ? 0.03 : 0.025));
             int start = (int) Math.round(pn.start * beatSec * SR) - (int) (consLen * 0.7);   // la consonne précède le temps

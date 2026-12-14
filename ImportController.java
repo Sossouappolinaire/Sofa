@@ -78,6 +78,7 @@ public final class ImportController {
     private final LinearLayout voicesContainer;
     private final View layoutStaffControls, layoutSolfa;
     private final TextView tvLicence;
+    private final TextView tvImportSepar;
     private final EditText[] etVoice = new EditText[4];
     private final EditText etLyrics;
     private final TextView[] btnOct = new TextView[4];
@@ -86,6 +87,7 @@ public final class ImportController {
     private Bitmap baseBitmap, overlayBitmap;
     private byte[] lastJpeg;
     private boolean solfaMode = false;
+    private boolean aiStaff = false;   // la partition importée est sur portées : l'IA la lit et la convertit en solfège chiffré
     private boolean singLyrics = false;   // false = chante les notes (do ré mi…), true = chante les paroles
     private TextView btnSingMode;
     private int perSystem = 4;
@@ -96,7 +98,7 @@ public final class ImportController {
     private static final int MIN_BPM = 20, MAX_BPM = 200;   // 1 tempo = 1 temps (une case entre deux « : »)
     private int kickPct = 70;   // volume de la grosse caisse, 0 (coupée) à 100 %
     private boolean holdSilent = true;   // sur « - » : la voix se tait (vrai) ou tient la note (faux)
-    private int notePct = 80;   // part du temps occupée par une note simple (20 à 500 %)
+    private int notePct = VoiceRegle.NOTE_PCT_DEFAULT;   // durée tenue de la note : 92 % comme dans timbres (20 à 500 %)
     private int bpm = 60;   // tempo normal : 1 temps = 1 seconde
     private List<ScoreModel.Voice> voices = new ArrayList<>();
 
@@ -116,6 +118,7 @@ public final class ImportController {
         layoutStaffControls = act.findViewById(R.id.layoutStaffControls);
         layoutSolfa = act.findViewById(R.id.layoutSolfa);
         tvLicence = act.findViewById(R.id.tvLicence);
+        tvImportSepar = act.findViewById(R.id.tvImportSepar);
         etLyrics = act.findViewById(R.id.etLyrics);
         treePicker = act.registerForActivityResult(new ActivityResultContracts.OpenDocumentTree(), this::onTreePicked);
         solfakList = act.findViewById(R.id.solfakList);
@@ -164,7 +167,8 @@ public final class ImportController {
                     .setNegativeButton("Annuler", null)
                     .show();
         });
-        notePct = Math.max(20, Math.min(500, prefs.getInt("note_pct", 80)));
+        VoiceRegle.load(act);
+        notePct = Math.max(20, Math.min(500, prefs.getInt("note_pct", VoiceRegle.NOTE_PCT_DEFAULT)));
         VoiceSynth.noteFraction = notePct / 100f;
         kickPct = Math.max(0, Math.min(100, prefs.getInt("kick_pct", 70)));
         act.findViewById(R.id.btnKickMinus).setOnClickListener(v -> changeKick(-10));
@@ -178,6 +182,15 @@ public final class ImportController {
             prefs.edit().putBoolean("hold_silent", holdSilent).apply();
             refreshLabels();
         });
+        act.findViewById(R.id.btnRegle).setOnClickListener(v -> VoiceRegle.show(act, notePct, (np, changed) -> {
+            if (changed) {
+                notePct = np;
+                VoiceSynth.noteFraction = notePct / 100f;
+                prefs.edit().putInt("note_pct", notePct).apply();
+            }
+            refreshLabels();
+            setStatus("⚙️ Règle enregistrée : elle s'applique à la prochaine lecture.");
+        }));
         act.findViewById(R.id.btnNoteMinus).setOnClickListener(v -> changeNotePct(-5));
         act.findViewById(R.id.btnNotePlus).setOnClickListener(v -> changeNotePct(5));
         act.findViewById(R.id.btnPickVoices).setOnClickListener(v -> pickVoices());
@@ -189,6 +202,7 @@ public final class ImportController {
             showMode();
             setStatus("Saisissez ou collez le solfège de chaque voix, ou touchez « Exemple », puis lisez une voix.");
         });
+        act.findViewById(R.id.btnImportSepar).setOnClickListener(v -> importSeparation());
         btnSolfaAi.setOnClickListener(v -> runAi());
         act.findViewById(R.id.btnExample).setOnClickListener(v -> {
             String[] ex = SolfaParser.example();
@@ -232,6 +246,7 @@ public final class ImportController {
         showMode();
         refreshLabels();
         refreshSolfak();
+        refreshSeparInfo();
     }
 
     /** Le dossier SolfegeMaster est prêt (accès accordé) : recharge la liste des chants enregistrés. */
@@ -262,6 +277,73 @@ public final class ImportController {
     private void showMode() {
         layoutStaffControls.setVisibility(solfaMode ? View.GONE : View.VISIBLE);
         layoutSolfa.setVisibility(solfaMode ? View.VISIBLE : View.GONE);
+    }
+
+    // ------------------------------------------------------------ import de la séparation analysée
+
+    /** Met à jour la ligne d'information sous le bouton « Import de la séparation analysée ». */
+    public void refreshSeparInfo() {
+        List<SeparStore.Entry> l = SeparStore.list(act);
+        tvImportSepar.setText(l.isEmpty()
+                ? "Aucune séparation analysée pour le moment : utilisez l'onglet Séparer."
+                : l.size() + " séparation(s) analysée(s), la dernière : « " + l.get(0).title + " ».");
+    }
+
+    /** Bouton « Import de la séparation analysée » : ouvre la chanson (ou propose le choix s'il y en a plusieurs). */
+    private void importSeparation() {
+        final List<SeparStore.Entry> l = SeparStore.list(act);
+        if (l.isEmpty()) {
+            setStatus("Aucune séparation analysée : ouvrez l'onglet Séparer, choisissez une chanson et lancez la séparation.");
+            return;
+        }
+        if (l.size() == 1) { loadFromSeparation(l.get(0)); return; }
+        String[] names = new String[l.size()];
+        for (int i = 0; i < names.length; i++) names[i] = l.get(i).title + "  ·  " + SeparController.describe(l.get(i));
+        new AlertDialog.Builder(act).setTitle("Quelle séparation importer ?")
+                .setItems(names, (d, which) -> loadFromSeparation(l.get(which)))
+                .setNegativeButton("Annuler", null).show();
+    }
+
+    /**
+     * Charge dans l'onglet Import les 4 partitions trouvées par la séparation : le solfège de chaque voix est écrit
+     * dans les zones de texte (modifiables), avec la tonalité (Do = …) et le tempo. Ensuite « Lire Soprano »,
+     * « Lire Alto », « Lire Ténor », « Lire Basse » ou « Lire les 4 voix » jouent toutes les partitions.
+     */
+    public void loadFromSeparation(SeparStore.Entry e) {
+        player.stop();
+        stopProgress(false);
+        analysis = null;
+        baseBitmap = null;
+        overlayBitmap = null;
+        lastJpeg = null;
+        aiStaff = false;
+        ivPreview.setVisibility(View.GONE);
+        aiProgressHide();
+        solfaMode = true;
+        singLyrics = false;   // pas de paroles : la voix chante les notes (do ré mi…)
+        for (int i = 0; i < 4; i++) {
+            etVoice[i].setText(e.voices[i]);
+            octShift[i] = 0;
+        }
+        etLyrics.setText("");
+        tonicPc = Math.max(0, Math.min(11, e.tonicPc));
+        bpm = Math.max(MIN_BPM, Math.min(MAX_BPM, e.bpm));
+        showMode();
+        refreshLabels();
+        voices = buildSolfa();
+        int total = 0;
+        StringBuilder parts = new StringBuilder();
+        for (int v = 0; v < voices.size(); v++) {
+            ScoreModel.Voice vv = voices.get(v);
+            total += vv.notes.size();
+            if (vv.present) parts.append(parts.length() == 0 ? "" : ", ").append(vv.name);
+        }
+        setStatus("✂️ Séparation « " + e.title + " » importée : " + SeparController.describe(e) + ".\n"
+                + (e.inferred ? "Soprano transcrit ; Alto, Ténor et Basse proposés par " + (e.aiHarmony ? "l'IA" : "le cours") + " (pas les voix originales).\n" : "")
+                + "Parties disponibles : "
+                + (parts.length() == 0 ? "aucune" : parts) + " (" + total + " notes lues). Touchez « Lire Soprano », « Lire Alto », « Lire Ténor », « Lire Basse » ou « Lire les 4 voix ». "
+                + "Le solfège est modifiable si vous voulez corriger une note.");
+        if (HumanVoice.available(act)) prefetchVoices();
     }
 
     // ------------------------------------------------------------ import de l'image
@@ -354,6 +436,7 @@ public final class ImportController {
         baseBitmap = base;
         if (!hasStaff) {
             // pas de portée : solfège chiffré (d r m f s l t)
+            aiStaff = false;
             solfaMode = true;
             showMode();
             ivPreview.setVisibility(View.VISIBLE);
@@ -367,10 +450,25 @@ public final class ImportController {
             }
             return;
         }
-        solfaMode = false;
-        showMode();
         perSystem = ScoreOmr.guessPerSystem(an.staves.size());
         clefBase = ScoreModel.defaultClefs(an, perSystem);
+        if (LicenseManager.isActive(act)) {
+            // partition sur portées : l'IA lit les notes, les silences et les mesures, puis la partition est
+            // convertie en solfège chiffré (comme « À l'école ») pour être jouée
+            aiStaff = true;
+            solfaMode = true;
+            showMode();
+            Bitmap orig = lastJpeg == null ? null : BitmapFactory.decodeByteArray(lastJpeg, 0, lastJpeg.length);
+            ivPreview.setVisibility(View.VISIBLE);
+            ivPreview.setImageBitmap(orig != null ? orig : base);
+            refreshLabels();
+            setStatus("Partition sur portées : lecture des notes, des silences et des mesures, puis conversion en solfège chiffré…");
+            runAi();
+            return;
+        }
+        aiStaff = false;
+        solfaMode = false;
+        showMode();
         rebuild();
     }
 
@@ -393,11 +491,20 @@ public final class ImportController {
         final byte[] jpeg = lastJpeg;
         exec.submit(() -> {
             try {
-                SolfaAiReader.Result r = SolfaAiReader.read(key, model, jpeg);
+                SolfaAiReader.Result r = SolfaAiReader.read(key, model, jpeg, aiStaff);
                 ui.post(() -> applyAi(r));
             } catch (Throwable t) {
                 ui.post(() -> {
                     aiProgressHide();
+                    if (aiStaff && analysis != null && !analysis.staves.isEmpty()) {
+                        // l'IA n'a pas répondu : lecture locale de la portée (sans silences ni mesures)
+                        aiStaff = false;
+                        solfaMode = false;
+                        showMode();
+                        rebuild();
+                        setStatus("L'IA n'a pas pu lire la portée (" + t.getMessage() + "). Lecture locale utilisée, sans silences ni mesures.");
+                        return;
+                    }
                     btnSolfaAi.setVisibility(View.VISIBLE);   // permet de relancer après une erreur
                     setStatus("L'IA n'a pas pu lire l'image : " + t.getMessage()
                             + ". Touchez « Relancer la lecture », ou saisissez / corrigez le texte à la main.");
@@ -417,11 +524,14 @@ public final class ImportController {
         }
         int pc = SolfaParser.tonicFromName(r.tonic);
         if (pc >= 0) tonicPc = pc;
+        if (r.tempo > 0) bpm = Math.max(MIN_BPM, Math.min(MAX_BPM, r.tempo));   // tempo écrit sur la partition
         refreshLabels();
         voices = buildSolfa();
         int total = 0;
         for (ScoreModel.Voice v : voices) total += v.notes.size();
-        setStatus("Lecture terminée : tonalité " + SolfaParser.TONIC_NAMES[tonicPc] + ", " + total
+        setStatus((aiStaff ? "Partition sur portées convertie en solfège chiffré. " : "") + "Lecture terminée : tonalité "
+                + SolfaParser.TONIC_NAMES[tonicPc] + (r.meter.isEmpty() ? "" : ", mesure " + r.meter)
+                + (r.tempo > 0 ? ", tempo " + bpm : "") + ", " + total
                 + " notes." + (lyricsFound ? " Paroles trouvées : la voix les chantera sur la mélodie (bouton « Chanter » pour revenir aux notes)." : "")
                 + " L'IA peut se tromper sur l'écriture manuscrite : vérifiez le texte de chaque voix, corrigez-le si besoin, puis touchez « Lire Soprano », « Lire Alto », « Lire Ténor » ou « Lire Basse ».");
         if (HumanVoice.available(act)) prefetchVoices();
@@ -775,8 +885,15 @@ public final class ImportController {
                 final Rendered r = render(snap, which, lyrics, beatSec, total, wantHuman);
                 List<Float> gains = new ArrayList<>();
                 for (int v : which) gains.add(gain(v));
+                VoiceRegle.shiftVoices(r.bufs);   // Règle : décalage voix / instrument
+                if (VoiceRegle.pianoVol > 0) {   // piano de timbres : joue la même mélodie que chaque voix
+                    for (int v : which) {
+                        r.bufs.add(VoiceRegle.shiftKick(PianoSynth.renderVoice(snap.get(v).notes, beatSec, total, VoiceRegle.timbre)));
+                        gains.add(pianoGain());
+                    }
+                }
                 if (kickPct > 0) {   // battement de grosse caisse à chaque temps, au tempo choisi
-                    r.bufs.add(VoiceSynth.kick(beatSec, total));
+                    r.bufs.add(VoiceRegle.shiftKick(VoiceSynth.kick(beatSec, total)));
                     gains.add(kickGain());
                 }
                 final String humanErr = r.humanErr;
@@ -808,8 +925,13 @@ public final class ImportController {
     // ------------------------------------------------------------ volume de chaque voix
 
     /** Gain d'une voix : équilibre de base × volume choisi. */
+    /** Gain du piano (réglage « Volume du piano » de Règle, 80 % par défaut comme timbres). */
+    private float pianoGain() {
+        return 0.6f * VoiceRegle.pianoVol / 100f;
+    }
+
     private float gain(int v) {
-        return VOICE_GAIN[v] * volPct[v] / 100f;
+        return VOICE_GAIN[v] * volPct[v] / 100f * VoiceRegle.voiceVol / 100f;   // Règle : volume de la voix
     }
 
     /** Niveau général : celui de la voix la plus forte jouée (plafonné pour éviter la saturation). */
@@ -1012,11 +1134,12 @@ public final class ImportController {
                     return;
                 }
                 final double beatSec = 60.0 / Math.max(MIN_BPM, s.meta.optInt("bpm", 90));
+                int len = 0;
+                for (float[] b : bufs) len = Math.max(len, b.length);
+                VoiceRegle.shiftVoices(bufs);   // Règle : décalage voix / instrument
                 if (kickPct > 0) {
-                    int len = 0;
-                    for (float[] b : bufs) len = Math.max(len, b.length);
                     double totalBeats = Math.max(1.0, (len / (double) VoiceSynth.SR - 1.2) / beatSec);
-                    bufs.add(VoiceSynth.kick(beatSec, totalBeats));
+                    bufs.add(VoiceRegle.shiftKick(VoiceSynth.kick(beatSec, totalBeats)));
                     gains.add(kickGain());
                 }
                 final short[] pcm = VoiceSynth.mixToPcm(bufs, gains, level(used), s.meta.optBoolean("voix_humaine", false) ? 0f : 0.22f);

@@ -32,11 +32,12 @@ public class MainActivity extends AppCompatActivity {
 
     private MusicStaffView staffView;
     private TextView tvStaffHeader, tvExoFeedback, tvScore, tvChantFeedback;
-    private LinearLayout layoutCours, layoutExo, layoutChant, layoutImport, layoutSettings;
+    private LinearLayout layoutCours, layoutExo, layoutChant, layoutImport, layoutSepar, layoutSettings;
     private View heroCard;
     private ImportController importController;
+    private SeparController separController;
     private SettingsController settingsController;
-    private TextView btnModeCours, btnModeExo, btnModeChant, btnModeImport, btnModeSettings;
+    private TextView btnModeCours, btnModeExo, btnModeChant, btnModeImport, btnModeSepar, btnModeSettings;
 
     private final String[] NOTE_NAMES = {"do", "ré", "mi", "fa", "sol", "la", "si"};
     private final String[] NOTE_DISPLAY = {"Do", "Ré", "Mi", "Fa", "Sol", "La", "Si"};
@@ -77,6 +78,12 @@ public class MainActivity extends AppCompatActivity {
 
         bindViews();
         importController = new ImportController(this);
+        separController = new SeparController(this);
+        // la séparation analysée est envoyée à Import, qui l'ouvre et joue toutes les partitions
+        separController.setOnOpen(entry -> {
+            switchTab(4);
+            importController.loadFromSeparation(entry);
+        });
         settingsController = new SettingsController(this);
         settingsController.setOnChange(() -> importController.refreshLicense());
         setupSpeechRecognizer();
@@ -142,6 +149,7 @@ public class MainActivity extends AppCompatActivity {
         layoutExo = findViewById(R.id.layoutExo);
         layoutChant = findViewById(R.id.layoutChant);
         layoutImport = findViewById(R.id.layoutImport);
+        layoutSepar = findViewById(R.id.layoutSepar);
         layoutSettings = findViewById(R.id.layoutSettings);
         heroCard = findViewById(R.id.heroCard);
 
@@ -149,12 +157,14 @@ public class MainActivity extends AppCompatActivity {
         btnModeExo = findViewById(R.id.btnModeExo);
         btnModeChant = findViewById(R.id.btnModeChant);
         btnModeImport = findViewById(R.id.btnModeImport);
+        btnModeSepar = findViewById(R.id.btnModeSepar);
         btnModeSettings = findViewById(R.id.btnModeSettings);
 
         btnModeCours.setOnClickListener(v -> switchTab(1));
         btnModeExo.setOnClickListener(v -> switchTab(2));
         btnModeChant.setOnClickListener(v -> switchTab(3));
         btnModeImport.setOnClickListener(v -> switchTab(4));
+        btnModeSepar.setOnClickListener(v -> switchTab(6));
         btnModeSettings.setOnClickListener(v -> switchTab(5));
     }
 
@@ -165,6 +175,7 @@ public class MainActivity extends AppCompatActivity {
         layoutExo.setVisibility(tab == 2 ? View.VISIBLE : View.GONE);
         layoutChant.setVisibility(tab == 3 ? View.VISIBLE : View.GONE);
         layoutImport.setVisibility(tab == 4 ? View.VISIBLE : View.GONE);
+        layoutSepar.setVisibility(tab == 6 ? View.VISIBLE : View.GONE);
         layoutSettings.setVisibility(tab == 5 ? View.VISIBLE : View.GONE);
         heroCard.setVisibility(tab >= 4 ? View.GONE : View.VISIBLE);
         if (tab != 4 && importController != null) importController.stop();
@@ -173,8 +184,10 @@ public class MainActivity extends AppCompatActivity {
         styleNav(btnModeExo, tab == 2);
         styleNav(btnModeChant, tab == 3);
         styleNav(btnModeImport, tab == 4);
+        styleNav(btnModeSepar, tab == 6);
         styleNav(btnModeSettings, tab == 5);
-        if (tab == 4 && importController != null) importController.refreshLicense();
+        if (tab == 4 && importController != null) { importController.refreshLicense(); importController.refreshSeparInfo(); }
+        if (tab == 6 && separController != null) separController.refresh();
         if (tab == 5 && settingsController != null) settingsController.refresh();
 
         if (tab == 1) {
@@ -457,6 +470,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         songPlayer.stop();
         if (importController != null) importController.release();
+        if (separController != null) separController.release();
         if (settingsController != null) settingsController.release();
         if (speechRecognizer != null) {
             speechRecognizer.destroy();
