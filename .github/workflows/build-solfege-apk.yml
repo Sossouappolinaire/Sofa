@@ -32,11 +32,17 @@ jobs:
         run: |
           set -e
           M=app/src/main
-          mkdir -p app $M/java/com/solfege/master $M/res/values $M/res/layout $M/res/drawable
+          mkdir -p app $M/java/com/solfege/master $M/res/values $M/res/layout $M/res/drawable $M/res/xml
           mv app-build.gradle app/build.gradle
           mv AndroidManifest.xml $M/
           mv ./*.java $M/java/com/solfege/master/   # tous les .java de la racine (nouveaux fichiers compris)
           mv colors.xml styles.xml $M/res/values/
+          # file_paths.xml (FileProvider du bouton « Ouvrir » du PDF) : déplacé s'il existe, sinon créé ici
+          if [ -f file_paths.xml ]; then
+            mv file_paths.xml $M/res/xml/file_paths.xml
+          else
+            printf '<?xml version="1.0" encoding="utf-8"?>\n<paths>\n    <external-path name="stockage" path="." />\n</paths>\n' > $M/res/xml/file_paths.xml
+          fi
           mv activity_main.xml $M/res/layout/
           mv btn_primary.xml btn_soft.xml card_bg.xml chip_bg.xml edit_bg.xml hero_bg.xml nav_bar_bg.xml nav_selected.xml $M/res/drawable/
 
