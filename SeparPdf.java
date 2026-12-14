@@ -40,7 +40,7 @@ public final class SeparPdf {
     }
 
     public static final class Saved {
-        public Uri uri;          // null avant Android 10
+        public Uri uri;          // lien MediaStore (Téléchargements) ou FileProvider (dossier de l'application)
         public String where;     // texte à montrer à l'utilisateur
     }
 
@@ -292,13 +292,15 @@ public final class SeparPdf {
     }
 
     private static void legend(Pager pg, SeparStore.Entry e, List<Integer> inc) {
-        pg.ensure(30);
+        pg.ensure(42);
         Paint p = paint(8, false, Typeface.SANS_SERIF);
         p.setColor(Color.GRAY);
         pg.y += 16;
         StringBuilder sb = new StringBuilder();
         for (int v : inc) sb.append(sb.length() == 0 ? "" : "   ").append(SHORT[v]).append(" = ").append(ScoreModel.VOICE_NAMES[v]);
-        pg.cv.drawText(sb + "   ·   d' octave au-dessus, d₁ octave en dessous, - note tenue, 0 silence, : sépare les temps", M, pg.y, p);
+        pg.cv.drawText(sb + "   ·   d' octave au-dessus, d₁ octave en dessous, : sépare les temps", M, pg.y, p);
+        pg.y += 11;
+        pg.cv.drawText("- note tenue (au dernier temps d'une mesure : silence), _ tenue jusqu'au bout de la mesure, 0 silence", M, pg.y, p);
     }
 
     // ------------------------------------------------------------------ portées
@@ -502,8 +504,40 @@ public final class SeparPdf {
 
     // ------------------------------------------------------------------ enregistrement
 
+    /** Chaque enregistrement garde le nom donné ; si ce nom existe déjà, on ajoute (2), (3)… sans rien écraser. */
+    private static File uniqueFile(File dir, String name) {
+        File f = new File(dir, name);
+        if (!f.exists()) return f;
+        String base = name.toLowerCase().endsWith(".pdf") ? name.substring(0, name.length() - 4) : name;
+        for (int i = 2; i < 1000; i++) {
+            f = new File(dir, base + " (" + i + ").pdf");
+            if (!f.exists()) return f;
+        }
+        return new File(dir, base + "_" + System.currentTimeMillis() + ".pdf");
+    }
+
     private static Saved save(Context c, String name, PdfDocument pdf) throws Exception {
         Saved s = new Saved();
+        // 1) dossier de l'application : SolfegeMaster/pdf (si l'accès aux fichiers est autorisé)
+        try {
+            if (AppFolder.hasAccess(c) && AppFolder.ensureDirs()) {
+                File f = uniqueFile(AppFolder.pdfDir(), name);
+                FileOutputStream fos = new FileOutputStream(f);
+                try {
+                    pdf.writeTo(fos);
+                } finally {
+                    fos.close();
+                }
+                try {
+                    s.uri = androidx.core.content.FileProvider.getUriForFile(c, c.getPackageName() + ".files", f);
+                } catch (Exception ignored) { }
+                s.where = AppFolder.ROOT + "/" + AppFolder.PDF_DIR + "/" + f.getName();
+                return s;
+            }
+        } catch (Exception ignored) {
+            // on retombe sur Téléchargements
+        }
+        // 2) sinon : Téléchargements (Android 10+) ou dossier propre à l'appli
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);

@@ -68,7 +68,7 @@ public final class StaffToSolfa {
     /** Une fraction de temps : « - », silence (chaîne vide) ou notes concaténées. */
     private static String slot(String raw, int voice, int ks) {
         String s = raw.trim();
-        if (s.matches("[-–—_=]+")) return "_";   // prolongation (le tiret « - » du solfège est un silence)
+        if (s.matches("[-–—_=]+")) return "_";   // prolongation
         Matcher m = NOTE.matcher(s);
         StringBuilder sb = new StringBuilder();
         while (m.find()) sb.append(noteToSolfa(m.group(1).charAt(0), m.group(2), Integer.parseInt(m.group(3)), voice, ks));

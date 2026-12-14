@@ -49,8 +49,8 @@ public final class SeparStore {
         return t.isEmpty() ? "chanson" : t;
     }
 
-    static synchronized void save(Context c, Entry e) throws Exception {
-        JSONObject o = new JSONObject()
+    private static JSONObject toJson(Entry e) throws Exception {
+        return new JSONObject()
                 .put("titre", e.title)
                 .put("date", e.date)
                 .put("tonique", e.tonicPc)
@@ -63,8 +63,12 @@ public final class SeparStore {
                 .put("notes", new JSONArray().put(e.counts[0]).put(e.counts[1]).put(e.counts[2]).put(e.counts[3]))
                 .put("mesures", e.measures)
                 .put("duree", e.seconds);
-        File f = new File(dir(c), safe(e.title) + ".json");
-        File tmp = new File(dir(c), safe(e.title) + ".json.tmp");
+    }
+
+    private static void writeAtomic(File d, String title, JSONObject o) throws Exception {
+        if (!d.exists()) d.mkdirs();
+        File f = new File(d, safe(title) + ".json");
+        File tmp = new File(d, safe(title) + ".json.tmp");
         FileOutputStream out = new FileOutputStream(tmp);
         try {
             out.write(o.toString().getBytes("UTF-8"));
@@ -75,11 +79,41 @@ public final class SeparStore {
         if (!tmp.renameTo(f)) throw new java.io.IOException("écriture impossible");
     }
 
-    /** Les chansons séparées, la plus récente d'abord. */
-    static synchronized List<Entry> list(Context c) {
-        List<Entry> out = new ArrayList<>();
-        File[] fs = dir(c).listFiles();
-        if (fs == null) return out;
+    static synchronized void save(Context c, Entry e) throws Exception {
+        writeAtomic(dir(c), e.title, toJson(e));
+    }
+
+    /**
+     * Sauve la séparation sous le nom donné dans SolfegeMaster/separations (et dans la mémoire de l'appli),
+     * pour la relire plus tard sans connexion et même après une réinstallation. Un même nom remplace
+     * la version précédente. Renvoie le chemin à montrer.
+     */
+    static synchronized String saveToFolder(Context c, Entry e, String name) throws Exception {
+        if (!AppFolder.hasAccess(c) || !AppFolder.ensureDirs())
+            throw new Exception("autorisez d'abord l'accès aux fichiers pour créer le dossier SolfegeMaster");
+        String nm = name == null || name.trim().isEmpty() ? e.title : name.trim();
+        Entry k = new Entry();
+        k.title = nm;
+        k.date = System.currentTimeMillis();
+        k.tonicPc = e.tonicPc;
+        k.bpm = e.bpm;
+        k.minor = e.minor;
+        k.solo = e.solo;
+        k.inferred = e.inferred;
+        k.aiHarmony = e.aiHarmony;
+        System.arraycopy(e.voices, 0, k.voices, 0, 4);
+        System.arraycopy(e.counts, 0, k.counts, 0, 4);
+        k.measures = e.measures;
+        k.seconds = e.seconds;
+        JSONObject o = toJson(k);
+        writeAtomic(AppFolder.separDir(), nm, o);
+        writeAtomic(dir(c), nm, o);
+        return AppFolder.ROOT + "/" + AppFolder.SEPAR_DIR + "/" + safe(nm) + ".json";
+    }
+
+    private static void readDir(File d, List<Entry> out) {
+        File[] fs = d == null ? null : d.listFiles();
+        if (fs == null) return;
         for (File f : fs) {
             if (!f.getName().endsWith(".json")) continue;
             try {
@@ -110,19 +144,41 @@ public final class SeparStore {
                 }
                 e.measures = o.optInt("mesures", 0);
                 e.seconds = o.optDouble("duree", 0);
-                out.add(e);
+                // même titre dans les deux dossiers : on garde la version la plus récente
+                boolean dup = false;
+                for (int i = 0; i < out.size(); i++) {
+                    if (safe(out.get(i).title).equals(safe(e.title))) {
+                        dup = true;
+                        if (e.date > out.get(i).date) out.set(i, e);
+                        break;
+                    }
+                }
+                if (!dup) out.add(e);
             } catch (Exception ignored) {
                 // fichier abîmé : ignoré
             }
         }
+    }
+
+    /** Les chansons séparées (mémoire de l'appli + dossier SolfegeMaster/separations), la plus récente d'abord. */
+    static synchronized List<Entry> list(Context c) {
+        List<Entry> out = new ArrayList<>();
+        readDir(dir(c), out);
+        try {
+            if (AppFolder.hasAccess(c)) readDir(AppFolder.separDir(), out);
+        } catch (Exception ignored) { }
         Collections.sort(out, new Comparator<Entry>() {
             @Override public int compare(Entry a, Entry b) { return Long.compare(b.date, a.date); }
         });
         return out;
     }
 
+    /** Supprime la séparation de la mémoire de l'appli et du dossier SolfegeMaster/separations. */
     static synchronized void delete(Context c, String title) {
         //noinspection ResultOfMethodCallIgnored
         new File(dir(c), safe(title) + ".json").delete();
+        try {
+            if (AppFolder.hasAccess(c)) new File(AppFolder.separDir(), safe(title) + ".json").delete();
+        } catch (Exception ignored) { }
     }
 }

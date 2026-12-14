@@ -22,3 +22,24 @@ Les tests vérifient la ligne soprano seule, les quatre voix, les hauteurs du so
 ## Construction Android
 
 Le projet conserve son organisation d'origine. Le workflow `.github/workflows/build-solfege-apk.yml` organise les fichiers et construit l'APK dans GitHub Actions. Ce ZIP contient le code source, pas un APK. La construction Android complète et l'essai sur téléphone/MVSEP ne sont pas certifiés par les tests Java isolés.
+
+## Correction des faux silences (« 0 »)
+
+Avant : tout trou de détection de 70 ms ou plus entre deux notes du soprano était écrit comme au moins une subdivision de silence (`0`), soit ~160 ms à 95 bpm. Les coupures dues aux consonnes, au vibrato ou au souffle produisaient donc des `0` partout, dans les quatre voix. Maintenant, `VoiceSplitter.fromSoprano` n'écrit un silence que si le trou dure au moins une demi-temps (et 0,25 s) ; sinon la note précédente est prolongée jusqu'à la suivante. Les vrais silences, y compris initiaux et finaux, restent des `0`.
+
+## Notation : le tiret est une prolongation
+
+`-` prolonge la note précédente (comme `_`, toujours accepté). Le silence s'écrit `0` ou par un temps vide. La séparation écrit désormais les tenues avec `-` (`d':-:-:-`). Les cages doivent totaliser 4 ou 2 temps (contrôle à la lecture dans Import).
+
+## Notation : le dernier « - » d'une mesure est un silence
+
+Un `-` seul sur le **dernier temps d'une mesure** n'est plus une prolongation : la note tenue s'arrête avant et ce temps est un silence (`d':-:-:-|` = `d'` tenu 3 temps, puis silence). Le temps garde sa place, la mesure reste à 4 temps. Pour tenir la note jusqu'au bout de la mesure (et au-delà), on écrit `_` ou `=` sur le dernier temps (`d':-:-:_`). La séparation écrit désormais `_` pour une tenue sur le dernier temps.
+
+## PDF dans le dossier de l'application
+
+Les PDF exportés sont maintenant enregistrés dans `SolfegeMaster/pdf/` (même dossier que la licence et les chants, conservé après désinstallation). L'accès aux fichiers doit être autorisé une fois ; sans cette autorisation, le PDF va comme avant dans Téléchargements. Le bouton « Ouvrir » passe par un FileProvider (`file_paths.xml`, déplacé dans `res/xml` par le workflow).
+
+## Sauver la séparation, PDF sous le nom donné
+
+- **« 💾 Sauver la séparation (hors ligne) »** (bouton sous le résultat, et dans le menu de chaque chanson de la liste) : demande un nom puis range les 4 voix, la tonalité et le tempo dans `SolfegeMaster/separations/<nom>.json`. La liste « Chansons déjà séparées » lit aussi ce dossier : on rouvre la chanson dans Import sans connexion, même après une réinstallation. Un même nom remplace la version précédente ; « Supprimer » (avec confirmation) efface aussi le fichier du dossier.
+- **PDF :** le champ « Nom du PDF » donne le titre et le nom du fichier. On peut enregistrer autant de fois qu'on veut : chaque PDF est créé sous le nom donné, et si ce nom existe déjà on ajoute (2), (3)… pour ne rien écraser.

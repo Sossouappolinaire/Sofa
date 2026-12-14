@@ -20,6 +20,8 @@ import org.json.JSONObject;
  * Dossier « SolfegeMaster » à la racine du téléphone, créé automatiquement :
  *   SolfegeMaster/licence/clicence.kop   la licence (réimportée toute seule après une réinstallation)
  *   SolfegeMaster/solfak/                les chants enregistrés
+ *   SolfegeMaster/pdf/                   les PDF exportés (partitions des quatre voix)
+ *   SolfegeMaster/separations/           les séparations sauvées (relues hors ligne, sans refaire la séparation)
  * Ces fichiers restent sur le téléphone quand on désinstalle l'application.
  * Il faut pour cela autoriser une seule fois « l'accès à tous les fichiers » (Android 11 et plus)
  * ou le stockage (Android 10 et moins).
@@ -30,12 +32,16 @@ public final class AppFolder {
     public static final String ROOT = "SolfegeMaster";
     public static final String LICENCE_DIR = "licence";
     public static final String SAVES_DIR = "solfak";
+    public static final String PDF_DIR = "pdf";
+    public static final String SEPAR_DIR = "separations";
     public static final String LICENCE_FILE = "clicence.kop";
     private static boolean asked = false;
 
     public static File root() { return new File(Environment.getExternalStorageDirectory(), ROOT); }
     public static File licenceDir() { return new File(root(), LICENCE_DIR); }
     public static File savesDir() { return new File(root(), SAVES_DIR); }
+    public static File pdfDir() { return new File(root(), PDF_DIR); }
+    public static File separDir() { return new File(root(), SEPAR_DIR); }
     public static File licenceFile() { return new File(licenceDir(), LICENCE_FILE); }
 
     public static boolean hasAccess(Context c) {
@@ -64,7 +70,10 @@ public final class AppFolder {
         try {
             licenceDir().mkdirs();
             savesDir().mkdirs();
-            return licenceDir().isDirectory() && savesDir().isDirectory();
+            pdfDir().mkdirs();
+            separDir().mkdirs();
+            return licenceDir().isDirectory() && savesDir().isDirectory() && pdfDir().isDirectory()
+                    && separDir().isDirectory();
         } catch (Exception e) {
             return false;
         }
@@ -77,7 +86,7 @@ public final class AppFolder {
         asked = true;
         new AlertDialog.Builder(a)
                 .setTitle("📁 Dossier SolfegeMaster")
-                .setMessage("Pour créer le dossier SolfegeMaster sur votre téléphone (licence et chants enregistrés, "
+                .setMessage("Pour créer le dossier SolfegeMaster sur votre téléphone (licence, chants et PDF enregistrés, "
                         + "conservés même si vous désinstallez l'application), autorisez l'accès aux fichiers.")
                 .setPositiveButton("Autoriser", (d, w) -> requestAccess(a))
                 .setNegativeButton("Plus tard", null)

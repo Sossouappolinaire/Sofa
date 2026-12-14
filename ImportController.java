@@ -868,6 +868,16 @@ public final class ImportController {
         int[] a = new int[ok.size()];
         for (int i = 0; i < a.length; i++) a[i] = ok.get(i);
         playVoices(a);
+        if (solfaMode) {
+            String[] t = new String[4];
+            for (int i = 0; i < 4; i++) t[i] = etVoice[i].getText().toString();
+            List<String> bad = SolfaParser.checkMeasures(t);
+            if (!bad.isEmpty()) {
+                StringBuilder w = new StringBuilder("\n⚠️ Cages à vérifier (la somme des temps doit être 4 ou 2) :");
+                for (String m : bad) w.append("\n• ").append(m);
+                tvStatus.append(w.toString());
+            }
+        }
     }
 
     private void playVoices(int[] which) {

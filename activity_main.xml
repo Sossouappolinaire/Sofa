@@ -904,7 +904,14 @@
                     android:id="@+id/btnSeparPdf"
                     style="@style/BtnSoft"
                     android:layout_marginTop="8dp"
-                    android:text="📄 Télécharger les 4 voix en PDF"
+                    android:text="📄 Enregistrer les 4 voix en PDF"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/btnSeparSave"
+                    style="@style/BtnSoft"
+                    android:layout_marginTop="8dp"
+                    android:text="💾 Sauver la séparation (hors ligne)"
                     android:visibility="gone" />
 
                 <TextView

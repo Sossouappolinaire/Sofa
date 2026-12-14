@@ -138,13 +138,25 @@ public final class VoiceSplitter {
         r.minor = detectedKey[1] == 1;
         double quarter = 60.0 / r.bpm / SPB;
         // Origine à zéro : ne pas effacer le silence avant la première note.
+        // Un « silence » n'est écrit (0) que s'il est réel : au moins une demi-temps (et 0,25 s).
+        // Les trous plus courts sont des coupures de détection (consonnes, vibrato, souffle) :
+        // la note précédente est alors prolongée jusqu'à la suivante, au lieu de fabriquer des 0.
+        final double minRest = Math.max(0.25, 0.5 * 60.0 / r.bpm);
         List<PitchTranscriber.Note> quantized = new ArrayList<>();
         int previousEnd = 0;
         double previousRawEnd = -1;
         for (PitchTranscriber.Note note : soprano) {
             int start = Math.max(previousEnd, (int) Math.round(note.start / quarter));
-            // Un vrai silence détecté garde au moins une subdivision sur la grille.
-            if (!quantized.isEmpty() && note.start - previousRawEnd >= 0.07 && start == previousEnd) start++;
+            if (!quantized.isEmpty()) {
+                boolean realRest = note.start - previousRawEnd >= minRest;
+                if (realRest && start == previousEnd) start++;      // un vrai silence garde au moins une subdivision
+                if (!realRest && start > previousEnd) {              // coupure de détection : on relie les deux notes
+                    PitchTranscriber.Note p = quantized.get(quantized.size() - 1);
+                    quantized.set(quantized.size() - 1,
+                            new PitchTranscriber.Note(p.pitch, p.start, start * quarter, p.velocity));
+                    previousEnd = start;
+                }
+            }
             int end = Math.max(start + 1, (int) Math.round(note.end / quarter));
             quantized.add(new PitchTranscriber.Note(note.pitch, start * quarter, end * quarter, note.velocity));
             previousEnd = end;
@@ -504,7 +516,10 @@ public final class VoiceSplitter {
             if (m > 0) out.append(m % 4 == 0 ? " |\n" : " | ");
             for (int b = 0; b < BEATS_PER_MEASURE; b++) {
                 if (b > 0) out.append(':');
-                out.append(cell((m * BEATS_PER_MEASURE + b) * SPB, type, pitch, base));
+                String c = cell((m * BEATS_PER_MEASURE + b) * SPB, type, pitch, base);
+                // un '-' seul au dernier temps de la mesure se lirait comme un silence : on écrit '_' pour la tenue
+                if (b == BEATS_PER_MEASURE - 1 && c.equals("-")) c = "_";
+                out.append(c);
             }
         }
         return out.toString();
@@ -512,7 +527,7 @@ public final class VoiceSplitter {
 
     private static String atom(int i, int[] type, int[] pitch, int base, boolean dotted) {
         if (type[i] == ONSET) return token(pitch[i], base, dotted);
-        return type[i] == HOLD ? "_" : "0";
+        return type[i] == HOLD ? "-" : "0";
     }
 
     private static String cell(int i, int[] type, int[] pitch, int base) {

@@ -51,7 +51,7 @@ public final class SeparController {
     private final SharedPreferences prefs;
     private final ActivityResultLauncher<String> picker;
 
-    private final TextView tvSong, btnMode, btnStart, tvStatus, tvResult, btnOpen, btnPdf;
+    private final TextView tvSong, btnMode, btnStart, tvStatus, tvResult, btnOpen, btnPdf, btnSave;
     private final View layoutProgress;
     private final ProgressBar progress;
     private final LinearLayout list;
@@ -73,6 +73,7 @@ public final class SeparController {
         tvResult = act.findViewById(R.id.tvSeparResult);
         btnOpen = act.findViewById(R.id.btnSeparOpenImport);
         btnPdf = act.findViewById(R.id.btnSeparPdf);
+        btnSave = act.findViewById(R.id.btnSeparSave);
         layoutProgress = act.findViewById(R.id.layoutSeparProgress);
         progress = act.findViewById(R.id.progressSepar);
         list = act.findViewById(R.id.separList);
@@ -89,6 +90,7 @@ public final class SeparController {
         btnStart.setOnClickListener(v -> start());
         btnOpen.setOnClickListener(v -> { if (last != null && onOpen != null) onOpen.open(last); });
         btnPdf.setOnClickListener(v -> { if (last != null) pdfDialog(last); });
+        btnSave.setOnClickListener(v -> { if (last != null) saveDialog(last); });
         refreshMode();
         refreshList();
         loadTokenFromSupabase();
@@ -123,6 +125,7 @@ public final class SeparController {
         tvResult.setVisibility(View.GONE);
         btnOpen.setVisibility(View.GONE);
         btnPdf.setVisibility(View.GONE);
+        btnSave.setVisibility(View.GONE);
     }
 
     private String displayName(Uri uri) {
@@ -463,12 +466,13 @@ public final class SeparController {
             sb.append(first.length() > 70 ? first.substring(0, 70) + "…" : first);
         }
         if (dropped > 0) sb.append("\n\n").append(dropped).append(" notes écartées (plus de 4 voix en même temps).");
-        sb.append("\n\nDans l'onglet Import, touchez « Import de la séparation analysée » pour lire toutes les parties, ou téléchargez les voix en PDF.");
+        sb.append("\n\nDans l'onglet Import, touchez « Import de la séparation analysée » pour lire toutes les parties, ou enregistrez les voix en PDF ou sauvez la séparation pour la relire hors ligne.");
         tvResult.setTextColor(act.getResources().getColor(R.color.text_dark));
         tvResult.setText(sb.toString());
         tvResult.setVisibility(View.VISIBLE);
         btnOpen.setVisibility(View.VISIBLE);
         btnPdf.setVisibility(View.VISIBLE);
+        btnSave.setVisibility(View.VISIBLE);
         refreshList();
     }
 
@@ -501,16 +505,24 @@ public final class SeparController {
             t.setClickable(true);
             t.setFocusable(true);
             t.setOnClickListener(v -> new AlertDialog.Builder(act).setTitle(e.title)
-                    .setItems(new String[]{"Ouvrir dans Import", "Télécharger en PDF", "Supprimer"}, (d, which) -> {
+                    .setItems(new String[]{"Ouvrir dans Import", "Enregistrer en PDF", "Sauver dans le dossier (hors ligne)", "Supprimer"}, (d, which) -> {
                         if (which == 0) {
                             last = e;
                             if (onOpen != null) onOpen.open(e);
                         } else if (which == 1) {
                             last = e;
                             pdfDialog(e);
+                        } else if (which == 2) {
+                            last = e;
+                            saveDialog(e);
                         } else {
-                            SeparStore.delete(act, e.title);
-                            refreshList();
+                            new AlertDialog.Builder(act).setTitle("Supprimer « " + e.title + " » ?")
+                                    .setMessage("La séparation sera aussi effacée du dossier SolfegeMaster/separations.")
+                                    .setNegativeButton("Annuler", null)
+                                    .setPositiveButton("Supprimer", (d2, w2) -> {
+                                        SeparStore.delete(act, e.title);
+                                        refreshList();
+                                    }).show();
                         }
                     }).show());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -520,14 +532,45 @@ public final class SeparController {
         }
     }
 
-    // ------------------------------------------------------------ téléchargement en PDF
+    // ------------------------------------------------------------ sauver la séparation (hors ligne)
+
+    /** Demande un nom, puis range la séparation dans SolfegeMaster/separations pour la relire sans connexion. */
+    private void saveDialog(final SeparStore.Entry e) {
+        final EditText name = new EditText(act);
+        name.setText(e.title);
+        name.setSingleLine(true);
+        name.setHint("Nom de la séparation");
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+        box.addView(label("Nom"));
+        box.addView(name);
+        new AlertDialog.Builder(act)
+                .setTitle("💾 Sauver la séparation")
+                .setMessage("Les 4 voix, la tonalité et le tempo sont rangés dans le dossier SolfegeMaster/separations. "
+                        + "Elles se rouvrent ensuite dans Import sans connexion. Un même nom remplace la version précédente.")
+                .setView(box)
+                .setNegativeButton("Annuler", null)
+                .setPositiveButton("Sauver", (d, w) -> {
+                    try {
+                        String where = SeparStore.saveToFolder(act, e, name.getText().toString());
+                        refreshList();
+                        toast("✅ Séparation sauvée : " + where);
+                    } catch (Exception ex) {
+                        toast("❌ Sauvegarde impossible : " + ex.getMessage());
+                        if (!AppFolder.hasAccess(act)) AppFolder.requestAccess(act);
+                    }
+                }).show();
+    }
+
+    // ------------------------------------------------------------ enregistrement en PDF
 
     /** Choix du titre, de la forme (solfège ou portées avec clés) et des voix, puis création du PDF. */
     private void pdfDialog(final SeparStore.Entry e) {
         final EditText title = new EditText(act);
         title.setText(e.title);
         title.setSingleLine(true);
-        title.setHint("Titre du PDF");
+        title.setHint("Nom du PDF");
 
         final RadioGroup shape = new RadioGroup(act);
         String[] names = {
@@ -566,7 +609,7 @@ public final class SeparController {
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), dp(8));
-        box.addView(label("Titre"));
+        box.addView(label("Nom du PDF (titre et nom du fichier)"));
         box.addView(title);
         box.addView(label("Forme"));
         box.addView(shape);
@@ -577,10 +620,10 @@ public final class SeparController {
         sv.addView(box);
 
         new AlertDialog.Builder(act)
-                .setTitle("📄 Télécharger en PDF")
+                .setTitle("📄 Enregistrer en PDF")
                 .setView(sv)
                 .setNegativeButton("Annuler", null)
-                .setPositiveButton("Télécharger", (d, w) -> {
+                .setPositiveButton("Enregistrer", (d, w) -> {
                     final SeparPdf.Options o = new SeparPdf.Options();
                     o.title = title.getText().toString().trim();
                     int checked = shape.getCheckedRadioButtonId();
@@ -615,7 +658,7 @@ public final class SeparController {
     private void pdfDone(final SeparPdf.Saved saved) {
         AlertDialog.Builder b = new AlertDialog.Builder(act)
                 .setTitle("✅ PDF enregistré")
-                .setMessage(saved.where)
+                .setMessage("Dossier de l'application :\n" + saved.where)
                 .setNegativeButton("Fermer", null);
         if (saved.uri != null) {
             b.setPositiveButton("Ouvrir", (d, w) -> {

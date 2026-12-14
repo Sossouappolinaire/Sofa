@@ -9,7 +9,9 @@ import java.util.regex.Pattern;
 /**
  * Lecture du solfège chiffré (tonic sol-fa, partition hors portée) : d r m f s l t, ' = octave haute (d'),
  * un « ₁ » écrit sous la lettre (d₁) = octave en dessous (₂ = deux octaves), ',' ou '_' aussi (s, s_), ':' sépare les temps, '|' sépare les mesures.
- * Le tiret '-' (ou – —) marque un SILENCE ; un temps vide ou '0' est aussi un silence.
+ * Le tiret '-' (ou – —) est une PROLONGATION (la note précédente continue, comme '_') ; un temps vide ou '0' est un silence.
+ * EXCEPTION : un '-' seul sur le DERNIER temps d'une mesure est un silence (la note s'arrête avant ce temps) ;
+ * pour tenir la note jusqu'au bout de la mesure on écrit '_' ou '=' sur le dernier temps.
  * Le point-virgule ';' sépare des DEMI-TEMPS dans un temps (d;r = deux demi-temps).
  * Le point '.' sépare aussi des fractions égales du temps (d.r = deux demi-temps) ; dans un temps qui contient
  * un point, une virgule suivie d'une note, d'un '-' ou d'un '0' sépare des quarts de temps (d,r.m,f).
@@ -28,12 +30,13 @@ public final class SolfaParser {
             "(sol|do|ré|re|mi|fa|la|si|ti|[drmfslt1-7])([#♯♭b]?)((?:['’‘ʼ`´^]|,|_|[₁₂₃¹²³])*)",
             Pattern.CASE_INSENSITIVE);
 
-    /** Virgule qui sépare deux fractions : suivie d'une note, d'un tiret (silence), d'un 0 ou d'un signe de prolongation. */
+    /** Virgule qui sépare deux fractions : suivie d'une note, d'un tiret (prolongation), d'un 0 ou d'un signe de prolongation. */
     private static final String COMMA_SPLIT = ",(?=[drmfsltDRMFSLT0-7\\-–—_=])";
 
     private static final class Cell {
         static final int NOTES = 0, HOLD = 1, REST = 2, SUB = 3;
         int type;
+        boolean dash;                                   // tiret '-' seul (et non '_' ou '=')
         final List<int[]> notes = new ArrayList<>();   // {degré 0..6, altération, octave}
         final List<Cell> sub = new ArrayList<>();       // fractions de temps (type SUB), de durées égales
     }
@@ -50,6 +53,13 @@ public final class SolfaParser {
                 int last = parts.length;
                 if (parts[last - 1].isEmpty()) last--;          // « d: » final : pas de temps vide
                 for (int i = 0; i < last; i++) cells.add(parseCell(parts[i]));
+                // Un '-' seul au bout de la mesure n'est plus une prolongation : la note s'arrête avant
+                // et ce temps est un silence (la mesure garde ses 4 temps). Pour tenir la note
+                // jusqu'à la mesure suivante, on écrit '_' ou '=' sur le dernier temps.
+                if (!cells.isEmpty()) {
+                    Cell lastCell = cells.get(cells.size() - 1);
+                    if (lastCell.type == Cell.HOLD && lastCell.dash) { lastCell.type = Cell.REST; lastCell.dash = false; }
+                }
             }
             measures.add(cells);
         }
@@ -99,8 +109,8 @@ public final class SolfaParser {
     private static Cell parseSimple(String s) {
         Cell c = new Cell();
         if (s.isEmpty()) { c.type = Cell.REST; return c; }
-        if (s.matches("[-–—]+")) { c.type = Cell.REST; return c; }   // tiret = silence
-        if (s.matches("[_=]+")) { c.type = Cell.HOLD; return c; }    // prolonge la note précédente
+        if (s.matches("[-–—]+")) { c.type = Cell.HOLD; c.dash = true; return c; }   // tiret = prolongation (silence s'il est au bout de la mesure)
+        if (s.matches("[_=]+")) { c.type = Cell.HOLD; return c; }    // prolonge aussi la note précédente
         Matcher mt = NOTE.matcher(s);
         while (mt.find()) {
             String n = mt.group(1).toLowerCase();
@@ -127,6 +137,26 @@ public final class SolfaParser {
         }
         c.type = c.notes.isEmpty() ? Cell.REST : Cell.NOTES;
         return c;
+    }
+
+    /**
+     * Contrôle des cages : dans chaque mesure, la somme des temps (notes + silences + pauses + tenues)
+     * doit valoir 4 (mesure à 4 temps) ou 2 (mesure à 2 temps). Un temps vide compte (« :s:s:s » = 4 temps).
+     * Une cage entièrement vide (voix qui n'entre pas encore) est acceptée.
+     * @return un message par cage anormale (vide si tout est correct)
+     */
+    public static List<String> checkMeasures(String[] texts) {
+        List<String> problems = new ArrayList<>();
+        for (int v = 0; v < 4; v++) {
+            List<List<Cell>> meas = parseVoice(v < texts.length ? texts[v] : "");
+            for (int k = 0; k < meas.size(); k++) {
+                int beats = meas.get(k).size();
+                if (beats != 0 && beats != 2 && beats != 4 && problems.size() < 12)
+                    problems.add("Mesure " + (k + 1) + ", " + ScoreModel.VOICE_NAMES[v] + " : " + beats
+                            + " temps au lieu de 4 (ou 2)");
+            }
+        }
+        return problems;
     }
 
     /** Tonalité (0..11, Do = 0) à partir d'un nom comme « Do », « Sol », « Mib », « F# »… ; -1 si inconnu. */
